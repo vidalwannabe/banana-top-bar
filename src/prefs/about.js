@@ -19,7 +19,9 @@ export function aboutPage(ctx) {
     info.add(valueRow(_('Version'), metadata['version-name'] ?? String(metadata.version ?? '')));
     if (metadata.url) {
         info.add(linkRow(_('Website'), metadata.url));
-        info.add(linkRow(_('Report an Issue'), `${metadata.url}/issues`));
+        // Only GitHub repositories have a known issues page.
+        if (metadata.url.startsWith('https://github.com/'))
+            info.add(linkRow(_('Report an Issue'), `${metadata.url.replace(/\/$/, '')}/issues`));
     }
     info.add(linkRow(_('License'), LICENSE_URL,
         _('GNU General Public License, version 3 or later (GPL-3.0-or-later)')));
