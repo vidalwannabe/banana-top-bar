@@ -1,0 +1,34 @@
+/* Global menu bar (src/menus/ui). */
+#panel.banana-top-bar .banana-menu-ui-button {
+    -natural-hpadding: 8px;
+    -minimum-hpadding: 4px;
+}
+
+#panel.banana-top-bar .banana-menu-ui-button .banana-menu-ui-label {
+    font-weight: normal;
+}
+
+#panel.banana-top-bar .banana-menu-ui-app-name .banana-menu-ui-label {
+    font-weight: bold;
+}
+
+.banana-menu-ui-menu .banana-menu-ui-accel {
+    padding-left: 24px;
+}
+
+.banana-menu-ui-menu .banana-menu-ui-placeholder {
+    font-style: italic;
+}
+
+.banana-menu-ui-search-item {
+    padding-top: 4px;
+    padding-bottom: 4px;
+}
+
+.banana-menu-ui-search-entry {
+    min-width: 260px;
+}
+
+.banana-menu-ui-search-result .banana-menu-ui-accel {
+    padding-left: 16px;
+}

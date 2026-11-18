@@ -1,15 +1,180 @@
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
+import {makeLogger} from '../../shared/log.js';
+import {DBusMenuSource} from './dbusmenu.js';
+import {GtkMenuSource} from './gtkmenu.js';
+import {Registrar} from './registrar.js';
 
 // Finds the exported menu bar of each window. See ARCHITECTURE.md.
-// Signals: 'menu-changed' (backend, metaWindow) when a window's MenuSource
-// appears, is replaced or goes away.
-export class MenuBackend extends Signals.EventEmitter {
-    enable() {}
+//   getMenuForWindow(metaWindow) -> MenuSource | null
+//   signal 'menu-changed' (backend, metaWindow) when a window's MenuSource
+//   appears, is replaced or goes away.
+//
+// Sources, in order:
+//   1. GTK: the window's gtk-menubar-object-path (Wayland and X11), read with
+//      GtkMenuSource over org.gtk.Menus / org.gtk.Actions.
+//   2. AppMenu registrar: X11 windows registered by window id, read with
+//      DBusMenuSource over com.canonical.dbusmenu.
+// A dialog without a menu of its own uses the menu of the window it belongs to.
 
-    // MenuSource for the window, or null when the app exports no menu.
-    getMenuForWindow(_metaWindow) {
+const GTK_PROPS = [
+    'gtk-menubar-object-path',
+    'gtk-unique-bus-name',
+    'gtk-app-menu-object-path',
+    'gtk-application-object-path',
+    'gtk-window-object-path',
+];
+// How far up the transient-for chain a dialog looks for a menu.
+const MAX_TRANSIENT_DEPTH = 4;
+
+const log = makeLogger('menu-backend');
+
+// The X11 window id of a window (X11 or XWayland), or 0. Mutter describes
+// those windows as "0x<id>".
+export function xidOf(metaWindow) {
+    try {
+        const m = /^0x([0-9a-f]+)/i.exec(metaWindow?.get_description?.() ?? '');
+        return m ? parseInt(m[1], 16) : 0;
+    } catch {
+        return 0;
+    }
+}
+
+export class MenuBackend extends Signals.EventEmitter {
+    constructor() {
+        super();
+        this._cache = new Map(); // Meta.Window -> {source, key, ids}
+        this._registrar = null;
+        this._displayId = 0;
+        this._enabled = false;
+    }
+
+    enable() {
+        if (this._enabled)
+            return;
+        this._enabled = true;
+        this._registrar = new Registrar();
+        this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
+        this._registrar.start();
+    }
+
+    disable() {
+        if (!this._enabled)
+            return;
+        this._enabled = false;
+        for (const window of [...this._cache.keys()])
+            this._forget(window, false);
+        this._registrar.disconnect(this._registrarId);
+        this._registrar.stop();
+        this._registrar = null;
+    }
+
+    getMenuForWindow(metaWindow) {
+        if (!this._enabled || !metaWindow)
+            return null;
+        let window = metaWindow;
+        for (let depth = 0; window && depth <= MAX_TRANSIENT_DEPTH; depth++) {
+            const source = this._sourceFor(window);
+            if (source)
+                return source;
+            window = window.get_transient_for?.() ?? null;
+        }
         return null;
     }
 
-    disable() {}
+    // ---- per window --------------------------------------------------------
+
+    _sourceFor(window) {
+        const key = this._keyFor(window);
+        let entry = this._cache.get(window);
+        if (entry && entry.key === key)
+            return entry.source;
+        if (entry)
+            this._forget(window, false);
+        entry = {key, source: key ? this._create(window) : null, ids: []};
+        this._track(window, entry);
+        this._cache.set(window, entry);
+        return entry.source;
+    }
+
+    // What the window's menu would be built from; a different key means a
+    // different source.
+    _keyFor(window) {
+        try {
+            const menubar = window.gtk_menubar_object_path;
+            const bus = window.gtk_unique_bus_name;
+            if (menubar && bus)
+                return `gtk:${bus}:${menubar}:${window.gtk_app_menu_object_path ?? ''}`;
+            const entry = this._registrar?.lookup(xidOf(window));
+            if (entry)
+                return `dbusmenu:${entry.service}:${entry.path}`;
+        } catch (e) {
+            log.error('reading window menu properties failed:', e);
+        }
+        return null;
+    }
+
+    _create(window) {
+        try {
+            if (window.gtk_menubar_object_path && window.gtk_unique_bus_name) {
+                return new GtkMenuSource({
+                    busName: window.gtk_unique_bus_name,
+                    menubarPath: window.gtk_menubar_object_path,
+                    appMenuPath: window.gtk_app_menu_object_path || null,
+                    applicationPath: window.gtk_application_object_path || null,
+                    windowPath: window.gtk_window_object_path || null,
+                });
+            }
+            const entry = this._registrar?.lookup(xidOf(window));
+            if (entry)
+                return new DBusMenuSource(entry.service, entry.path);
+        } catch (e) {
+            log.error('creating a menu source failed:', e);
+        }
+        return null;
+    }
+
+    _track(window, entry) {
+        if (entry.ids.length)
+            return;
+        const changed = () => this._refresh(window);
+        for (const prop of GTK_PROPS)
+            entry.ids.push(window.connect(`notify::${prop}`, changed));
+        entry.ids.push(window.connect('unmanaged', () => this._forget(window, true)));
+    }
+
+    _refresh(window) {
+        const entry = this._cache.get(window);
+        if (!entry || entry.key === this._keyFor(window))
+            return;
+        this._forget(window, false);
+        this.emit('menu-changed', window);
+    }
+
+    _forget(window, notify) {
+        const entry = this._cache.get(window);
+        if (!entry)
+            return;
+        this._cache.delete(window);
+        for (const id of entry.ids) {
+            try {
+                window.disconnect(id);
+            } catch {}
+        }
+        try {
+            entry.source?.destroy();
+        } catch (e) {
+            log.error('destroying a menu source failed:', e);
+        }
+        if (notify)
+            this.emit('menu-changed', window);
+    }
+
+    _onRegistrarChanged(xid) {
+        for (const window of global.display.list_all_windows()) {
+            if (xidOf(window) !== xid)
+                continue;
+            this._forget(window, false);
+            this.emit('menu-changed', window);
+        }
+    }
 }
