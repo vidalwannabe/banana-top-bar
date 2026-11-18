@@ -1,3 +1,4 @@
+import Gio from 'gi://Gio';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {BananaModule} from '../shared/module.js';
@@ -64,7 +65,15 @@ export class AppearanceModule extends BananaModule {
         }
         const st = St.Settings.get();
         this.connections.connect(st, 'notify::high-contrast', () => this._apply());
-        this.connections.connect(st, 'notify::color-scheme', () => this._apply());
+        this.connections.connect(st, 'notify::color-scheme', () => {
+            this._apply();
+            this._queueRepaintSample();
+        });
+        // Apps repaint their header bars when the light/dark style, the
+        // accent color or the theme changes: read the color again.
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        for (const key of ['color-scheme', 'accent-color', 'gtk-theme'])
+            this.connections.connect(this._interface, `changed::${key}`, () => this._queueRepaintSample());
         this.connections.connect(St.ThemeContext.get_for_stage(global.stage),
             'notify::scale-factor', () => this._settingsChanged());
         this.connections.connect(Main.overview, 'showing', () => {
@@ -90,6 +99,7 @@ export class AppearanceModule extends BananaModule {
 
     disable() {
         super.disable();
+        this._interface = null;
         this._timers?.clear();
         this._timers = null;
         this._stopWallpaper();
@@ -287,6 +297,15 @@ export class AppearanceModule extends BananaModule {
     _tintWanted() {
         return Boolean(this._sampler && this._watcher?.touching && !this._overview &&
             !this._forcedOpaque());
+    }
+
+    // Apps take a moment to repaint after a style change, some longer than
+    // others: read the color a few times over the next seconds.
+    _queueRepaintSample() {
+        if (!this._timers || !this._tintWanted())
+            return;
+        for (const [name, ms] of [['repaint-1', 400], ['repaint-2', 1200], ['repaint-3', 2500]])
+            this._timers.add(name, ms, () => this._sample());
     }
 
     _queueSample() {
