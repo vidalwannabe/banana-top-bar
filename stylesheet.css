@@ -103,14 +103,8 @@
 /* ---- core.css ---- */
 /* Core styles. */
 
-/* Name labels under bar buttons (src/shared/tooltip.js). */
-.banana-tooltip {
-  background-color: rgba(0, 0, 0, 0.85);
-  color: #ffffff;
-  border-radius: 8px;
-  padding: 4px 10px;
-  font-size: 9pt;
-}
+/* Name labels under bar buttons (src/shared/tooltip.js) use GNOME's dock
+   label style (.dash-label), so they follow the theme like the dock's. */
 
 /* ---- displays.css ---- */
 /* Displays: secondary bars use the widget name 'panel' and copy Main.panel's

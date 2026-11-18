@@ -28,7 +28,7 @@ export function addTooltip(button, getText) {
         if (!text || !button.hover || button.menu?.isOpen || !button.mapped)
             return;
         if (!label) {
-            label = new St.Label({style_class: 'banana-tooltip'});
+            label = new St.Label({style_class: 'dash-label banana-tooltip'});
             Main.uiGroup.add_child(label);
         }
         label.text = text;

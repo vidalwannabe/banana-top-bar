@@ -321,7 +321,7 @@ class BananaTrayButton extends PanelMenu.Button {
         if (!text || !this.hover || this.menu.isOpen || !this.mapped)
             return;
         if (!this._tooltip) {
-            this._tooltip = new St.Label({style_class: 'banana-status-tray-tooltip'});
+            this._tooltip = new St.Label({style_class: 'dash-label banana-status-tray-tooltip'});
             Main.uiGroup.add_child(this._tooltip);
         }
         this._tooltip.text = text;

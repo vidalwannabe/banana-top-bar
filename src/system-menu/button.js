@@ -95,7 +95,7 @@ class SystemMenuButton extends PanelMenu.Button {
         separator();
         this._settingsItem = add(_('System Settings…'), () => this._launchApp(SETTINGS_APP));
         this._softwareItem = add(_('App Center…'), () => this._launchApp(SOFTWARE_APP));
-        add(_('Banana Top Bar Settings…'), () => this._module.extension.openPreferences());
+        add(_('Banana Settings…'), () => this._module.extension.openPreferences());
 
         separator();
         this._recentItem = new PopupMenu.PopupSubMenuMenuItem(_('Recent Items'));
