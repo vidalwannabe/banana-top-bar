@@ -54,6 +54,7 @@ export class MenuBackend extends Signals.EventEmitter {
         this._enabled = true;
         this._registrar = new Registrar();
         this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
+        this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
         this._registrar.start();
     }
 
@@ -64,6 +65,7 @@ export class MenuBackend extends Signals.EventEmitter {
         for (const window of [...this._cache.keys()])
             this._forget(window, false);
         this._registrar.disconnect(this._registrarId);
+        this._registrar.disconnect(this._registrarPidId);
         this._registrar.stop();
         this._registrar = null;
     }
@@ -104,7 +106,7 @@ export class MenuBackend extends Signals.EventEmitter {
             const bus = window.gtk_unique_bus_name;
             if (menubar && bus)
                 return `gtk:${bus}:${menubar}:${window.gtk_app_menu_object_path ?? ''}`;
-            const entry = this._registrar?.lookup(xidOf(window));
+            const entry = this._registrarEntry(window);
             if (entry)
                 return `dbusmenu:${entry.service}:${entry.path}`;
         } catch (e) {
@@ -124,13 +126,28 @@ export class MenuBackend extends Signals.EventEmitter {
                     windowPath: window.gtk_window_object_path || null,
                 });
             }
-            const entry = this._registrar?.lookup(xidOf(window));
+            const entry = this._registrarEntry(window);
             if (entry)
                 return new DBusMenuSource(entry.service, entry.path);
         } catch (e) {
             log.error('creating a menu source failed:', e);
         }
         return null;
+    }
+
+    // The registrar entry of an X11 window by its id, else of the window's
+    // process (Wayland apps whose window id matches no X window).
+    _registrarEntry(window) {
+        const byXid = this._registrar?.lookup(xidOf(window));
+        if (byXid)
+            return byXid;
+        if (xidOf(window))
+            return null;
+        try {
+            return this._registrar?.lookupByPid?.(window.get_pid()) ?? null;
+        } catch {
+            return null;
+        }
     }
 
     _track(window, entry) {
@@ -172,6 +189,15 @@ export class MenuBackend extends Signals.EventEmitter {
     _onRegistrarChanged(xid) {
         for (const window of global.display.list_all_windows()) {
             if (xidOf(window) !== xid)
+                continue;
+            this._forget(window, false);
+            this.emit('menu-changed', window);
+        }
+    }
+
+    _onPidChanged(pid) {
+        for (const window of global.display.list_all_windows()) {
+            if (xidOf(window) || window.get_pid() !== pid)
                 continue;
             this._forget(window, false);
             this.emit('menu-changed', window);

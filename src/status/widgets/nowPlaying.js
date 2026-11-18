@@ -10,6 +10,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, Widget, addToPanel} from './util.js';
+import {addTooltip} from '../../shared/tooltip.js';
 
 const MPRIS_PREFIX = 'org.mpris.MediaPlayer2.';
 const MPRIS_PATH = '/org/mpris/MediaPlayer2';
@@ -97,6 +98,10 @@ export class NowPlayingWidget extends Widget {
         this._players = new Map();
         this._button = new NowPlayingButton();
         this._button.hide();
+        addTooltip(this._button, () => {
+            const p = this._current();
+            return p ? [p.title, p.artist].filter(Boolean).join(' — ') : '';
+        });
         addToPanel('now-playing', this._button);
 
         this._nameId = Gio.DBus.session.signal_subscribe('org.freedesktop.DBus',

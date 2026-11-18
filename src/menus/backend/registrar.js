@@ -10,8 +10,10 @@ import {makeLogger} from '../../shared/log.js';
 // When the name is free, this class serves it. When another process owns it,
 // this class is a client of that registrar instead. Either way:
 //   lookup(xid) -> {service, path} | null
+//   lookupByPid(pid) -> {service, path} | null (server mode only)
 //   signal 'changed' (registrar, xid) when a window's entry appears, changes
-//   or goes away.
+//   or goes away; 'pid-changed' (registrar, pid) once a registrant's process
+//   is known.
 // Pure Gio: no Shell or Meta imports, so it can be tested with plain gjs
 // (only signals.js needs a shim there).
 
@@ -59,6 +61,7 @@ export class Registrar extends Signals.EventEmitter {
         this._exported = null;
         this._signalIds = [];
         this._mode = 'none'; // 'server' | 'client' | 'none'
+        this._serial = 0;
         this._cancellable = new Gio.Cancellable();
     }
 
@@ -83,6 +86,31 @@ export class Registrar extends Signals.EventEmitter {
         }
         this._entries.clear();
         this._mode = 'none';
+    }
+
+    // The newest entry registered by the process `pid`. Apps on Wayland
+    // (Qt) register with a window id that matches no X window, so the
+    // backend falls back to the window's process.
+    lookupByPid(pid) {
+        if (!pid)
+            return null;
+        let best = null;
+        for (const entry of this._entries.values()) {
+            if (entry.pid === pid && (!best || entry.serial > best.serial))
+                best = entry;
+        }
+        return best;
+    }
+
+    _resolvePid(entry) {
+        this._connection.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [entry.service]),
+            new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 2000, this._cancellable, (conn, res) => {
+                try {
+                    [entry.pid] = conn.call_finish(res).deepUnpack();
+                    this.emit('pid-changed', entry.pid);
+                } catch {}
+            });
     }
 
     lookup(xid) {
@@ -137,8 +165,10 @@ export class Registrar extends Signals.EventEmitter {
                 invocation.return_dbus_error('org.freedesktop.DBus.Error.LimitsExceeded', 'too many windows');
                 return;
             }
-            this._entries.set(xid, {service, path});
+            const entry = {service, path, pid: 0, serial: ++this._serial};
+            this._entries.set(xid, entry);
             this._watch(service);
+            this._resolvePid(entry);
             invocation.return_value(null);
             this._exported?.emit_signal('WindowRegistered',
                 new GLib.Variant('(uso)', [xid, service, path]));
@@ -187,8 +217,11 @@ export class Registrar extends Signals.EventEmitter {
     }
 
     _drop(xid) {
+        const entry = this._entries.get(xid);
         if (!this._entries.delete(xid))
             return;
+        if (entry?.pid)
+            this.emit('pid-changed', entry.pid);
         this._exported?.emit_signal('WindowUnregistered', new GLib.Variant('(u)', [xid]));
         this.emit('changed', xid);
     }

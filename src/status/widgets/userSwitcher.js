@@ -11,12 +11,14 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {getDefault as getSystemActions} from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, Widget, addToPanel, openSettingsPanel} from './util.js';
+import {addTooltip} from '../../shared/tooltip.js';
 
 const UserButton = GObject.registerClass({
     GTypeName: 'BananaStatusWidgetsUserButton',
 }, class UserButton extends PanelMenu.Button {
     _init() {
         super._init(0.5, _('Users'), false);
+        addTooltip(this, () => _('Users'));
         this.add_style_class_name(`${CSS_PREFIX}-user-switcher`);
         this.label = new St.Label({y_align: Clutter.ActorAlign.CENTER});
         this.add_child(this.label);

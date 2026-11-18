@@ -77,7 +77,7 @@ class StatusItems {
             () => ctx.isChanged('status-hidden') || ctx.isChanged('status-order'));
         this.group = group(ctx, _('Status Items'),
             _('Items from left to right in the bar. Turn an item off to hide it. ' +
-              'You can also hold Super and drag items in the bar to reorder them.'),
+              'You can also hold Alt and drag items in the bar to reorder them, or Alt + right click one to hide it.'),
             'enable-status-tray');
         this.group.header_suffix = reset;
 

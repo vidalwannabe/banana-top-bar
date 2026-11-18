@@ -6,6 +6,7 @@ import St from 'gi://St';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, Widget, addToPanel} from './util.js';
+import {addTooltip} from '../../shared/tooltip.js';
 
 const DndButton = GObject.registerClass({
     GTypeName: 'BananaStatusWidgetsDndButton',
@@ -13,6 +14,7 @@ const DndButton = GObject.registerClass({
 }, class DndButton extends PanelMenu.Button {
     _init() {
         super._init(0.5, _('Do Not Disturb'), true);
+        addTooltip(this, () => _('Do Not Disturb'));
         this.accessible_role = Atk.Role.PUSH_BUTTON;
         this.add_style_class_name(`${CSS_PREFIX}-dnd`);
         this.add_child(new St.Icon({

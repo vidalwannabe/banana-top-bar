@@ -13,6 +13,7 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Connections} from '../shared/signals.js';
 import {acceleratorLabel, expandHome, isCancelled} from './util.js';
+import {addTooltip} from '../shared/tooltip.js';
 
 const SETTINGS_APP = 'org.gnome.Settings.desktop';
 const SOFTWARE_APP = 'org.gnome.Software.desktop';
@@ -35,6 +36,7 @@ export const SystemMenuButton = GObject.registerClass(
 class SystemMenuButton extends PanelMenu.Button {
     _init(module) {
         super._init(0.0, _('System Menu'), false);
+        addTooltip(this, () => _('System Menu'));
         this._module = module;
         this._settings = module.settings;
         this._connections = new Connections();
@@ -93,6 +95,7 @@ class SystemMenuButton extends PanelMenu.Button {
         separator();
         this._settingsItem = add(_('System Settings…'), () => this._launchApp(SETTINGS_APP));
         this._softwareItem = add(_('App Center…'), () => this._launchApp(SOFTWARE_APP));
+        add(_('Banana Top Bar Settings…'), () => this._module.extension.openPreferences());
 
         separator();
         this._recentItem = new PopupMenu.PopupSubMenuMenuItem(_('Recent Items'));

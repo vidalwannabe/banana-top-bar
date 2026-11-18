@@ -6,6 +6,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, Widget, addToPanel} from './util.js';
+import {addTooltip} from '../../shared/tooltip.js';
 
 function toggleSearch() {
     if (Main.overview.visible) {
@@ -21,6 +22,7 @@ const SearchButton = GObject.registerClass({
 }, class SearchButton extends PanelMenu.Button {
     _init() {
         super._init(0.5, _('Search'), true);
+        addTooltip(this, () => _('Search'));
         this.accessible_role = Atk.Role.PUSH_BUTTON;
         this.add_style_class_name(`${CSS_PREFIX}-search`);
         this.add_child(new St.Icon({

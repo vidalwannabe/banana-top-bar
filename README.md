@@ -14,7 +14,7 @@ macOS menu bar: it follows the app in front of you.
 - **Adaptive look:** transparent, translucent with blur, or opaque; light or dark text for the wallpaper; opaque or tinted while a window touches the bar.
 - **Auto-hide:** never, in full screen, on the desktop or always, revealed at the top edge.
 - **A bar on every monitor**, dimmed on monitors without the focused window.
-- **Status area:** app status icons, reorder with `Super`+drag, hide items, separate battery, Wi-Fi, sound and Bluetooth icons, Do Not Disturb, Now Playing, privacy indicators, search button and the clock on the right.
+- **Status area:** app status icons, reorder with `Alt`+drag, hide items with `Alt`+right click, separate battery, Wi-Fi, sound and Bluetooth icons, Do Not Disturb, Now Playing, privacy indicators, search button and the clock on the right.
 
 ## What it does not do
 

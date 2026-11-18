@@ -9,7 +9,9 @@ import {Connections} from '../../shared/signals.js';
 const ORDER_KEY = 'status-order';
 const HIDDEN_KEY = 'status-hidden';
 const DRAG_THRESHOLD = 6;
-const SUPER = Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
+// Alt: GNOME takes Super + click for moving windows (mouse-button-modifier),
+// so those clicks never reach the bar. Super still works where it gets here.
+const SUPER = Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
 
 const STOCK_NAMES = {
     quickSettings: () => _('Quick Settings'),
@@ -22,8 +24,8 @@ const STOCK_NAMES = {
 };
 
 // Applies `status-order` and `status-hidden` to every item of the right box
-// of Main.panel, and lets the user rearrange them with Super + drag and hide
-// them with Super + right click.
+// of Main.panel, and lets the user rearrange them with Alt + drag and hide
+// them with Alt + right click.
 //
 // Items are the containers of Main.panel.statusArea entries whose parent is
 // the right box. Other children of the box (actors added without a role)
@@ -252,7 +254,7 @@ export class StatusOrder {
         this._arrange(this._natural.filter(a => children.has(a)));
     }
 
-    // ---- Super + drag, Super + right click ----------------------------------
+    // ---- Alt + drag, Alt + right click --------------------------------------
 
     _itemAt(source) {
         let actor = source;
@@ -306,7 +308,8 @@ export class StatusOrder {
         if (type !== Clutter.EventType.BUTTON_PRESS || !(event.get_state() & SUPER))
             return Clutter.EVENT_PROPAGATE;
 
-        const item = this._itemAt(event.get_source());
+        // ClutterEvent.get_source() is gone in GNOME 48; ask the stage.
+        const item = this._itemAt(global.stage.get_event_actor(event));
         if (!item)
             return Clutter.EVENT_PROPAGATE;
 
@@ -417,7 +420,7 @@ export class StatusOrder {
             if (!list.includes(role))
                 this._settings.set_strv(HIDDEN_KEY, [...list, role]);
         });
-        // Keep at least one item, so Super + right click stays reachable.
+        // Keep at least one item, so Alt + right click stays reachable.
         hide.setSensitive(visibleCount > 1);
 
         const sub = new PopupMenu.PopupSubMenuMenuItem(_('Show Hidden Items'));

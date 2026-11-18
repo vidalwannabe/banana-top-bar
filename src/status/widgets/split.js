@@ -16,6 +16,7 @@ import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, StockStash, Widget, addToPanel, getBoolean, openSettingsPanel} from './util.js';
+import {addTooltip} from '../../shared/tooltip.js';
 
 const findToggle = (indicator, className) =>
     (indicator?.quickSettingsItems ?? []).find(t => t?.constructor?.name === className) ?? null;
@@ -56,6 +57,7 @@ const SplitButton = GObject.registerClass({
 }, class SplitButton extends PanelMenu.Button {
     _init(spec) {
         super._init(0.5, spec.title(), false);
+        addTooltip(this, () => spec.title());
         this.add_style_class_name(`${CSS_PREFIX}-split`);
         this.add_style_class_name(`${CSS_PREFIX}-${spec.name}`);
         this.box = new St.BoxLayout({style_class: 'panel-status-indicators-box'});
@@ -164,20 +166,83 @@ class SplitIcon {
             }
         }
 
-        if (spec.volume)
+        // Wi-Fi networks and Bluetooth devices: GNOME's own list, in Quick
+        // Settings, opened at that toggle's menu.
+        if (toggle?.menu && !spec.percentage) {
+            const more = new PopupMenu.PopupMenuItem(spec.name === 'wifi' ? _('Networks…') : _('Devices…'));
+            more.connect('activate', () => this._openToggleMenu(toggle));
+            menu.addMenuItem(more);
+        }
+
+        if (spec.volume) {
             menu.addMenuItem(this._volumeItem());
+            this._addOutputs(menu);
+        }
 
         const mode = spec.powerMode?.(this._qs);
-        if (mode?.visible) {
-            const item = new PopupMenu.PopupMenuItem(`${_('Power Mode')}: ${mode.subtitle || mode.title}`,
-                {reactive: false, can_focus: false});
-            menu.addMenuItem(item);
-        }
+        if (mode?.visible)
+            this._addPowerModes(menu, mode);
 
         menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         const settings = new PopupMenu.PopupMenuItem(spec.settingsLabel());
         settings.connect('activate', () => openSettingsPanel(spec.panel));
         menu.addMenuItem(settings);
+    }
+
+    _openToggleMenu(toggle) {
+        const qs = Main.panel.statusArea.quickSettings;
+        this.button.menu.close();
+        qs.menu.open();
+        this._widget.idle(() => {
+            if (qs.menu.isOpen)
+                toggle.menu.open(true);
+        });
+    }
+
+    // The power modes, from GNOME's power mode toggle (its D-Bus proxy).
+    _addPowerModes(menu, modeToggle) {
+        const proxy = modeToggle._proxy;
+        const profiles = (proxy?.Profiles ?? [])
+            .map(p => p.Profile?.unpack?.() ?? p.Profile)
+            .filter(Boolean);
+        const names = {
+            'performance': _('Performance'),
+            'balanced': _('Balanced'),
+            'power-saver': _('Power Saver'),
+        };
+        if (profiles.length < 2) {
+            menu.addMenuItem(new PopupMenu.PopupMenuItem(`${_('Power Mode')}: ${modeToggle.subtitle || modeToggle.title}`,
+                {reactive: false, can_focus: false}));
+            return;
+        }
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Power Mode')));
+        const order = ['performance', 'balanced', 'power-saver'];
+        profiles.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        for (const profile of profiles) {
+            const item = new PopupMenu.PopupMenuItem(names[profile] ?? profile);
+            item.setOrnament(proxy.ActiveProfile === profile ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+            item.connect('activate', () => {
+                proxy.ActiveProfile = profile;
+            });
+            menu.addMenuItem(item);
+        }
+    }
+
+    // The audio outputs, the default one marked; picking one makes it the
+    // default.
+    _addOutputs(menu) {
+        const mixer = getMixerControl();
+        const sinks = mixer.get_sinks?.() ?? [];
+        if (sinks.length < 2)
+            return;
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Output')));
+        const current = mixer.get_default_sink();
+        for (const sink of sinks) {
+            const item = new PopupMenu.PopupMenuItem(sink.get_description() || sink.get_name());
+            item.setOrnament(sink === current ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+            item.connect('activate', () => mixer.set_default_sink(sink));
+            menu.addMenuItem(item);
+        }
     }
 
     // Output volume slider bound to the default sink.

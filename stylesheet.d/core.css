@@ -1,1 +1,10 @@
 /* Core styles. */
+
+/* Name labels under bar buttons (src/shared/tooltip.js). */
+.banana-tooltip {
+  background-color: rgba(0, 0, 0, 0.85);
+  color: #ffffff;
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 9pt;
+}
