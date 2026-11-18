@@ -42,11 +42,11 @@ function adaptiveGroup(ctx) {
     const g = group(ctx, _('Adapting to What Is Below'), '', MODULE);
     g.add(switchRow(ctx, 'adaptive-text-color', _('Adaptive Text Color'),
         _('Use light or dark text depending on how bright the wallpaper is under the bar')));
-    g.add(switchRow(ctx, 'opaque-when-window-touches', _('Opaque When a Window Touches the Bar'),
-        _('Draw the bar opaque while a window is maximized or touches it')));
+    g.add(switchRow(ctx, 'opaque-when-window-touches', _('Opaque With a Maximized Window'),
+        _('Draw the bar opaque while a window is maximized')));
 
     const tint = switchRow(ctx, 'tint-with-app', _('Tint With the App'),
-        _('Color the opaque bar like the focused app\'s header bar'));
+        _('Color the opaque bar like the maximized app\'s header bar'));
     ctx.settings.bind('opaque-when-window-touches', tint, 'sensitive', Gio.SettingsBindFlags.GET);
     g.add(tint);
     return g;
