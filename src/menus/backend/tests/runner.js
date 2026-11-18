@@ -6,7 +6,7 @@ import System from 'system';
 // test module and runs its exported `tests` (name -> async function).
 // Started by run.sh; does nothing when imported (scripts/check.sh imports
 // every file).
-const TESTS = ['test_util.js', 'test_dbusmenu.js'];
+const TESTS = ['test_util.js', 'test_dbusmenu.js', 'test_gtkmenu.js'];
 
 async function main([resourcePath, ...only]) {
     Gio.resources_register(Gio.Resource.load(resourcePath));
