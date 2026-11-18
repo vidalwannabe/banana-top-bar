@@ -25,7 +25,7 @@ import {
     collectEntries, findHelpIndex, findWindowIndex, fitCount, mnemonicOf, pickMnemonic,
     stripMnemonic, topLevelItems,
 } from './logic.js';
-import {BananaMenuItem, fillActions, fillPopupMenu, fillTopMenu} from './render.js';
+import {BananaMenuItem, fillActions, fillPopupMenu, fillTopMenu, refreshOnOpen, renderTopMenu} from './render.js';
 import {HelpSearch} from './search.js';
 
 const log = makeLogger('menu-ui');
@@ -35,6 +35,8 @@ const GAP = 12;
 const SEARCH_LOAD_MS = 800;
 const SEARCH_DEPTH = 4;
 let barCount = 0;
+const sourceIds = new WeakMap();
+let sourceCount = 0;
 
 // A button in the bar whose menu is filled each time it opens.
 const BarButton = GObject.registerClass(
@@ -81,9 +83,17 @@ class BananaBarButton extends PanelMenu.Button {
         }
         const event = Clutter.get_current_event();
         const byKeyboard = event?.type() === Clutter.EventType.KEY_PRESS;
-        this.menu.removeAll();
         try {
-            this.bananaFill?.(this.menu);
+            if (this.bananaRender) {
+                // App menus stay drawn between opens; they are redrawn only
+                // when the app's menus changed, then the app is asked to
+                // update this one (aboutToShow).
+                this.prerender();
+                this.bananaRefresh?.(this.menu);
+            } else {
+                this.menu.removeAll();
+                this.bananaFill?.(this.menu);
+            }
         } catch (e) {
             log.error(`filling the "${this.text}" menu failed:`, e);
         }
@@ -91,6 +101,20 @@ class BananaBarButton extends PanelMenu.Button {
             this._addPlaceholder();
         if (byKeyboard)
             this.menu.actor.navigate_focus(null, St.DirectionType.TAB_FORWARD, false);
+    }
+
+    // Draws an app menu if it is out of date (bananaGeneration() changed).
+    prerender() {
+        if (!this.bananaRender)
+            return;
+        const generation = this.bananaGeneration?.() ?? 0;
+        if (this._renderedGeneration === generation)
+            return;
+        this._renderedGeneration = generation;
+        this.menu.removeAll();
+        this.bananaRender(this.menu);
+        if (this.menu.isEmpty())
+            this._addPlaceholder();
     }
 
     // Typing a letter in an open menu picks the item with that mnemonic.
@@ -188,10 +212,12 @@ export class MenuBar {
         const signature = this._signatureOf(this._state);
         if (signature === this._signature) {
             this._syncLabels();
+            this._queuePrerender();
             return;
         }
         this._signature = signature;
         this._rebuild();
+        this._queuePrerender();
     }
 
     _signatureOf(state) {
@@ -267,7 +293,9 @@ export class MenuBar {
             if (index === helpIndex || index === windowIndex)
                 return;
             const button = this._add(new BarButton(stripMnemonic(item.label), {mnemonic: mnemonicOf(item.label)}));
-            button.bananaFill = menu => this._fillSourceMenu(menu, item.id);
+            button.bananaRender = menu => this._renderSourceMenu(menu, item.id);
+            button.bananaRefresh = menu => this._refreshSourceMenu(menu, item.id);
+            button.bananaGeneration = () => this._itemSignature(item.id);
             button.bananaClosed = () => this._closed(item.id);
             this._appMenus.push(button);
         });
@@ -327,11 +355,64 @@ export class MenuBar {
         }
     }
 
-    _fillSourceMenu(menu, id) {
+    _renderSourceMenu(menu, id) {
         const item = this._itemById(id);
         if (!item || !this._state.source)
             return;
-        fillTopMenu(menu, this._state.source, item);
+        renderTopMenu(menu, this._state.source, item);
+    }
+
+    _refreshSourceMenu(menu, id) {
+        const item = this._itemById(id);
+        if (item && this._state.source)
+            refreshOnOpen(menu, this._state.source, item, 1);
+    }
+
+    // What a menu shows, as a string: a drawn menu is redrawn only when this
+    // changes (apps such as LibreOffice report "changed" on every open).
+    _itemSignature(id) {
+        const item = this._itemById(id);
+        if (!item)
+            return '';
+        const walk = (it, depth) => {
+            let out = `${it.type}|${it.label}|${it.enabled !== false}|${it.visible !== false}|${it.toggle ?? ''}|${it.toggled ? 1 : 0}|${it.accel ?? ''}`;
+            if (depth < 3 && it.children?.length)
+                out += `[${it.children.map(c => walk(c, depth + 1)).join(';')}]`;
+            return out;
+        };
+        try {
+            // Drawn items call the source they were drawn for, so another
+            // source (another window) always means a redraw.
+            const source = this._state.source;
+            let sid = 0;
+            if (source) {
+                if (!sourceIds.has(source))
+                    sourceIds.set(source, ++sourceCount);
+                sid = sourceIds.get(source);
+            }
+            return `${sid}|${walk(item, 0)}`;
+        } catch {
+            return String(Math.random());
+        }
+    }
+
+    // Draws the app menus ahead of time, one per idle, so hovering from one
+    // menu to the next shows it at once.
+    _queuePrerender() {
+        if (this._destroyed)
+            return;
+        this._timers.coalesce(`${this._fitName}-prerender`, () => {
+            const next = this._appMenus.find(b =>
+                !b.menu.isOpen && b._renderedGeneration !== b.bananaGeneration());
+            if (!next || this._destroyed)
+                return;
+            try {
+                next.prerender();
+            } catch (e) {
+                log.error('drawing a menu ahead of time failed:', e);
+            }
+            this._queuePrerender();
+        });
     }
 
     _fillAppMenu(menu) {
