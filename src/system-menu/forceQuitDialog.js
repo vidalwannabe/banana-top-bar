@@ -160,6 +160,9 @@ class ForceQuitDialog extends ModalDialog.ModalDialog {
         for (const app of apps) {
             const row = new AppRow(app);
             row.connect('clicked', () => this._select(row));
+            // Moving through the list with the keyboard selects, like macOS,
+            // so Return then force quits the highlighted app.
+            row.connect('key-focus-in', () => this._select(row));
             this._list.add_child(row);
             if (app === previous)
                 this._select(row);

@@ -1,0 +1,302 @@
+// Separate battery, Wi-Fi, sound and Bluetooth icons (split-system-indicators),
+// each with a short menu of its own, like the macOS menu bar.
+//
+// The icon is GNOME's own indicator, taken out of the Quick Settings icon
+// group and put in our button, so GNOME keeps updating it (signal strength,
+// charge, mute). It goes back to Quick Settings on disable or when its show-*
+// key turns off. The menu reuses GNOME's own toggles (Wi-Fi, Bluetooth) and
+// the mixer (volume), and ends with a shortcut to the matching Settings panel.
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
+import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {CSS_PREFIX, StockStash, Widget, addToPanel, getBoolean, openSettingsPanel} from './util.js';
+
+const findToggle = (indicator, className) =>
+    (indicator?.quickSettingsItems ?? []).find(t => t?.constructor?.name === className) ?? null;
+
+// What each split icon is made of. `indicator(qs)` is GNOME's indicator
+// actor; `toggle(qs)` the Quick Settings toggle the menu switch mirrors.
+const SPECS = [
+    {
+        name: 'wifi', key: 'show-wifi', title: () => _('Wi-Fi'),
+        indicator: qs => qs._network,
+        toggle: qs => findToggle(qs._network, 'NMWirelessToggle'),
+        panel: 'gnome-wifi-panel.desktop', settingsLabel: () => _('Wi-Fi Settings…'),
+    },
+    {
+        name: 'bluetooth', key: 'show-bluetooth', title: () => _('Bluetooth'),
+        indicator: qs => qs._bluetooth,
+        toggle: qs => findToggle(qs._bluetooth, 'BluetoothToggle'),
+        panel: 'gnome-bluetooth-panel.desktop', settingsLabel: () => _('Bluetooth Settings…'),
+    },
+    {
+        name: 'sound', key: 'show-sound', title: () => _('Sound'),
+        indicator: qs => qs._volumeOutput,
+        volume: true,
+        panel: 'gnome-sound-panel.desktop', settingsLabel: () => _('Sound Settings…'),
+    },
+    {
+        name: 'battery', key: 'show-battery', title: () => _('Battery'),
+        indicator: qs => qs._system,
+        toggle: qs => findToggle(qs._system, 'PowerToggle'),
+        powerMode: qs => findToggle(qs._powerProfiles, 'PowerProfilesToggle'),
+        percentage: true,
+        panel: 'gnome-power-panel.desktop', settingsLabel: () => _('Battery Settings…'),
+    },
+];
+
+const SplitButton = GObject.registerClass({
+    GTypeName: 'BananaStatusWidgetsSplitButton',
+}, class SplitButton extends PanelMenu.Button {
+    _init(spec) {
+        super._init(0.5, spec.title(), false);
+        this.add_style_class_name(`${CSS_PREFIX}-split`);
+        this.add_style_class_name(`${CSS_PREFIX}-${spec.name}`);
+        this.box = new St.BoxLayout({style_class: 'panel-status-indicators-box'});
+        this.add_child(this.box);
+        this.menu.actor.add_style_class_name(`${CSS_PREFIX}-split-menu`);
+    }
+});
+
+// One split icon: owns the button, the stashed stock indicator and the menu.
+class SplitIcon {
+    constructor(widget, spec, qs) {
+        this._widget = widget;
+        this._spec = spec;
+        this._qs = qs;
+        this._stash = new StockStash();
+        this._ids = [];
+        this._indicator = spec.indicator(qs);
+        this.button = new SplitButton(spec);
+
+        this._stash.detach(this._indicator);
+        try {
+            this._build();
+        } catch (e) {
+            // Never leave GNOME's indicator stranded in a half-built button.
+            this.destroy();
+            throw e;
+        }
+    }
+
+    _build() {
+        const spec = this._spec;
+        this.button.box.add_child(this._indicator);
+        // The button shows only while GNOME shows the indicator (no Wi-Fi
+        // device, no battery, Bluetooth off...).
+        this._watch(this._indicator, 'notify::visible', () => this._syncVisible());
+        this._syncVisible();
+
+        if (spec.percentage) {
+            this._percent = new St.Label({
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: `${CSS_PREFIX}-battery-percentage`,
+            });
+            this.button.box.add_child(this._percent);
+            const stockLabel = this._indicator._percentageLabel;
+            if (stockLabel) {
+                this._watch(stockLabel, 'notify::text', () => this._syncPercent());
+                this._watch(stockLabel, 'notify::visible', () => this._syncPercent());
+            }
+            this._syncPercent();
+        }
+
+        this.button.menu.connect('open-state-changed', (_m, open) => {
+            if (open)
+                this._fillMenu();
+        });
+        this._fillMenu();
+        addToPanel(spec.name, this.button);
+    }
+
+    _watch(object, signal, callback) {
+        this._ids.push([object, object.connect(signal, callback)]);
+    }
+
+    _syncVisible() {
+        this.button.visible = this._indicator.visible;
+    }
+
+    // GNOME's own percentage label sits inside the indicator; ours shows
+    // only when the setting asks for it and GNOME's is hidden.
+    _syncPercent() {
+        const stock = this._indicator._percentageLabel;
+        const want = getBoolean(this._widget.settings, 'show-battery-percentage', false);
+        this._percent.text = stock?.text ?? '';
+        this._percent.visible = want && !stock?.visible && this._percent.text !== '';
+    }
+
+    refreshPercent() {
+        if (this._percent)
+            this._syncPercent();
+    }
+
+    _fillMenu() {
+        const menu = this.button.menu;
+        menu.removeAll();
+        const spec = this._spec;
+        const toggle = spec.toggle?.(this._qs) ?? null;
+
+        const header = new PopupMenu.PopupMenuItem(spec.title(), {reactive: false, can_focus: false});
+        header.label.add_style_class_name(`${CSS_PREFIX}-split-title`);
+        menu.addMenuItem(header);
+
+        if (toggle) {
+            const status = toggle.subtitle || (spec.percentage ? toggle.title : '');
+            if (status) {
+                const info = new PopupMenu.PopupMenuItem(status, {reactive: false, can_focus: false});
+                info.label.add_style_class_name(`${CSS_PREFIX}-split-status`);
+                menu.addMenuItem(info);
+            }
+            if (!spec.percentage) {
+                const sw = new PopupMenu.PopupSwitchMenuItem(_('On'), toggle.checked);
+                sw.connect('toggled', (_i, state) => {
+                    if (state !== toggle.checked)
+                        toggle.emit('clicked');
+                });
+                menu.addMenuItem(sw);
+            }
+        }
+
+        if (spec.volume)
+            menu.addMenuItem(this._volumeItem());
+
+        const mode = spec.powerMode?.(this._qs);
+        if (mode?.visible) {
+            const item = new PopupMenu.PopupMenuItem(`${_('Power Mode')}: ${mode.subtitle || mode.title}`,
+                {reactive: false, can_focus: false});
+            menu.addMenuItem(item);
+        }
+
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        const settings = new PopupMenu.PopupMenuItem(spec.settingsLabel());
+        settings.connect('activate', () => openSettingsPanel(spec.panel));
+        menu.addMenuItem(settings);
+    }
+
+    // Output volume slider bound to the default sink.
+    _volumeItem() {
+        const item = new PopupMenu.PopupBaseMenuItem({activate: false});
+        const icon = new St.Icon({icon_name: 'audio-volume-high-symbolic', style_class: 'popup-menu-icon'});
+        const slider = new Slider(0);
+        slider.x_expand = true;
+        item.add_child(icon);
+        item.add_child(slider);
+        const mixer = getMixerControl();
+        let sink = null;
+        let sinkId = 0;
+        let changing = false;
+        const sync = () => {
+            if (!sink || changing)
+                return;
+            const max = mixer.get_vol_max_norm();
+            slider.value = sink.is_muted ? 0 : sink.volume / max;
+        };
+        const setSink = () => {
+            if (sink && sinkId)
+                sink.disconnect(sinkId);
+            sink = mixer.get_default_sink();
+            sinkId = sink ? sink.connect('notify::volume', sync) : 0;
+            item.visible = !!sink;
+            sync();
+        };
+        const mixerId = mixer.connect('default-sink-changed', setSink);
+        slider.connect('notify::value', () => {
+            if (!sink)
+                return;
+            changing = true;
+            const max = mixer.get_vol_max_norm();
+            sink.volume = Math.round(slider.value * max);
+            if (sink.is_muted && slider.value > 0)
+                sink.change_is_muted(false);
+            sink.push_volume();
+            changing = false;
+        });
+        item.connect('destroy', () => {
+            mixer.disconnect(mixerId);
+            if (sink && sinkId)
+                sink.disconnect(sinkId);
+        });
+        setSink();
+        return item;
+    }
+
+    destroy() {
+        if (!this.button)
+            return;
+        for (const [object, id] of this._ids) {
+            try {
+                object.disconnect(id);
+            } catch {}
+        }
+        this._ids = [];
+        // Back to Quick Settings before the button goes.
+        if (this._indicator.get_parent() === this.button.box)
+            this.button.box.remove_child(this._indicator);
+        this._stash.restoreAll();
+        this.button.destroy();
+        this.button = null;
+    }
+}
+
+export class SplitIndicatorsWidget extends Widget {
+    enable() {
+        this._icons = new Map();
+        this._ready = false;
+        for (const spec of SPECS)
+            this.onSetting(spec.key, () => this._sync());
+        this.onSetting('show-battery-percentage', () => this._icons.get('battery')?.refreshPercent());
+        this.whenQuickSettingsReady(qs => {
+            this._qs = qs;
+            this._ready = true;
+            // With its icons moved out, Quick Settings would be an empty
+            // button; give it an icon of its own, like Control Center.
+            this._ccIcon = new St.Icon({
+                icon_name: 'preferences-system-symbolic',
+                style_class: `system-status-icon ${CSS_PREFIX}-control-center-icon`,
+            });
+            qs._indicators.add_child(this._ccIcon);
+            this._sync();
+        });
+    }
+
+    disable() {
+        super.disable();
+        for (const icon of [...(this._icons?.values() ?? [])].reverse()) {
+            try {
+                icon.destroy();
+            } catch (e) {
+                this.log.error('restoring a split icon failed:', e);
+            }
+        }
+        this._icons = null;
+        this._ccIcon?.destroy();
+        this._ccIcon = null;
+        this._qs = null;
+    }
+
+    _sync() {
+        if (!this._ready)
+            return;
+        for (const spec of SPECS) {
+            const want = getBoolean(this.settings, spec.key, true) && !!spec.indicator(this._qs);
+            const have = this._icons.get(spec.name);
+            if (want && !have) {
+                try {
+                    this._icons.set(spec.name, new SplitIcon(this, spec, this._qs));
+                } catch (e) {
+                    this.log.error(`splitting the ${spec.name} icon failed:`, e);
+                }
+            } else if (!want && have) {
+                have.destroy();
+                this._icons.delete(spec.name);
+            }
+        }
+    }
+}

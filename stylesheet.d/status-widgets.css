@@ -5,3 +5,52 @@
 .banana-status-widgets-clock-button {
   padding: 0 8px;
 }
+
+/* Split icons: GNOME's indicator box inside our button. */
+.banana-status-widgets-battery-percentage {
+  padding-left: 4px;
+}
+.banana-status-widgets-split-menu .banana-status-widgets-split-title {
+  font-weight: bold;
+}
+
+/* Now Playing. */
+.banana-status-widgets-now-playing-title {
+  padding-left: 6px;
+}
+.banana-status-widgets-now-playing-track {
+  font-weight: bold;
+}
+.banana-status-widgets-now-playing-controls {
+  spacing: 12px;
+}
+
+/* Privacy indicators, colored like macOS. */
+.banana-status-widgets-privacy-mic .system-status-icon {
+  color: #ff9f0a;
+}
+.banana-status-widgets-privacy-camera .system-status-icon {
+  color: #30d158;
+}
+.banana-status-widgets-privacy-screen .system-status-icon {
+  color: #bf5af2;
+}
+
+/* Control center look for Quick Settings: smaller corners, square-ish
+   module tiles instead of pills. */
+.banana-status-widgets-control-center .quick-settings {
+  border-radius: 22px;
+  padding: 14px;
+}
+.banana-status-widgets-control-center .quick-toggle,
+.banana-status-widgets-control-center .quick-toggle-has-menu,
+.banana-status-widgets-control-center .quick-toggle-menu-button {
+  border-radius: 14px;
+}
+.banana-status-widgets-control-center .quick-settings .icon-button,
+.banana-status-widgets-control-center .quick-settings .button {
+  border-radius: 12px;
+}
+.banana-status-widgets-control-center .quick-toggle-menu {
+  border-radius: 16px;
+}
