@@ -48,34 +48,35 @@ export class Debouncer {
     }
 }
 
-// Resolves after `ms`, or earlier when `untilPromise` settles. The timer is
-// removed in both cases; `timers` (a Set) lets the owner remove it on destroy.
-export function waitFor(untilPromise, ms, timers) {
+// Resolves (to true) when `object` emits `signal`, or (to false) after `ms`.
+// `pending` is a Set owned by the caller: cancelAll(pending) on destroy
+// resolves every wait at once and removes its handler and timer.
+export function waitForSignal(object, signal, ms, pending) {
     return new Promise(resolve => {
-        let id = 0;
-        const done = () => {
-            if (id) {
-                GLib.source_remove(id);
-                timers?.delete(id);
-                id = 0;
-            }
-            resolve();
+        let handler = 0, timer = 0;
+        const finish = result => {
+            if (handler)
+                object.disconnect(handler);
+            if (timer)
+                GLib.source_remove(timer);
+            handler = timer = 0;
+            pending.delete(finish);
+            resolve(result);
         };
-        id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
-            timers?.delete(id);
-            id = 0;
-            resolve();
+        handler = object.connect(signal, () => finish(true));
+        timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            timer = 0;
+            finish(false);
             return GLib.SOURCE_REMOVE;
         });
-        timers?.add(id);
-        untilPromise.then(done, done);
+        pending.add(finish);
     });
 }
 
-export function removeTimers(timers) {
-    for (const id of timers)
-        GLib.source_remove(id);
-    timers.clear();
+export function cancelAll(pending) {
+    for (const finish of [...pending])
+        finish(false);
+    pending.clear();
 }
 
 const MODIFIERS = {
