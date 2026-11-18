@@ -64,7 +64,7 @@ export class ClockWidget extends Widget {
         // The stock wall clock notices suspend/resume and time zone changes;
         // use its notifications to resync our own ticker.
         if (this._dateMenu._clock) {
-            this.connections.connect(this._dateMenu._clock, 'notify::clock', () => this._restart());
+            this.connections.connect(this._dateMenu._clock, 'notify::clock', () => this._onWallClock());
             this.connections.connect(this._dateMenu._clock, 'notify::timezone', () => this._restart());
         }
 
@@ -201,6 +201,15 @@ export class ClockWidget extends Widget {
         this._schedule();
     }
 
+    // The wall clock ticks every minute: refresh the text, and reschedule
+    // only when our own timer is late (after suspend, the monotonic timer
+    // lags behind the real time).
+    _onWallClock() {
+        this._update();
+        if (GLib.get_real_time() > (this._dueUs ?? 0) + GLib.USEC_PER_SEC)
+            this._schedule();
+    }
+
     _update() {
         const now = this._now();
         let text = null;
@@ -222,6 +231,7 @@ export class ClockWidget extends Widget {
         const ms = this._everySecond
             ? 1000 - msInSecond
             : (60 - now.get_second()) * 1000 - msInSecond;
+        this._dueUs = GLib.get_real_time() + (Math.max(ms, 1) + 5) * 1000;
         this._tickId = this.timeout(Math.max(ms, 1) + 5, () => {
             this._tickId = 0;
             this._update();
