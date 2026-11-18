@@ -62,6 +62,11 @@ class FakeGtkApp {
         this.menubar = new Gio.Menu();
         this.menubar.append_submenu('_File', this.file);
         this.menubar.append_submenu('_View', view);
+        const help = new Gio.Menu();
+        help.append('About', 'app.about');
+        const helpSection = new Gio.Menu();
+        helpSection.append_submenu('_Help', help);
+        this.menubar.append_section('Not In The Bar', helpSection);
 
         this.appMenu = new Gio.Menu();
         this.appMenu.append('About', 'app.about');
@@ -96,7 +101,7 @@ class FakeGtkApp {
 }
 
 async function loaded(source) {
-    await until(() => source.getRoot().length === 2 &&
+    await until(() => source.getRoot().length === 3 &&
         source.getRoot()[1].children.length > 0 &&
         source.getRoot()[0].children[0].enabled, 3000, 'menus and actions');
 }
@@ -109,6 +114,8 @@ export const tests = {
             await loaded(source);
             await sleep(100);
             const [file, view] = source.getRoot();
+            assertEqual(source.getRoot().map(i => i.label), ['_File', '_View', '_Help'],
+                'no separators or section headers in the bar');
             assertEqual(labels([file]), [{_File: ['_New', '_Open', '---', {Recent: ['Recent One', {More: []}]}, '_Quit']}]);
             assertEqual(file.children[0].accel, 'Ctrl+N');
             assertEqual(labels(view.children), ['Dark Mode', 'Small', 'Large', 'Disabled']);

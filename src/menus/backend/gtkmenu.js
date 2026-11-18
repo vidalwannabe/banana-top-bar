@@ -11,7 +11,7 @@ import {
 // and their direct submenus); deeper ones load in aboutToShow().
 const EAGER_DEPTH = 2;
 // How long aboutToShow() waits for a submenu that is still loading.
-const LOAD_TIMEOUT_MS = 1000;
+const LOAD_TIMEOUT_MS = 500;
 // How long aboutToShow() waits for an app to refill a menu after its
 // submenu-action turned true.
 const SUBMENU_ACTION_TIMEOUT_MS = 200;
@@ -100,10 +100,14 @@ export class GtkMenuSource extends MenuSource {
         const waits = [];
         if (!info.built) {
             this._wanted.add(item.id);
-            waits.push(waitForSignal(model, 'items-changed', LOAD_TIMEOUT_MS, this._pending));
+            let n = 0;
             try {
-                model.get_n_items(); // subscribes to the submenu's group
+                n = model.get_n_items(); // subscribes to the submenu's group
             } catch {}
+            // Items arrive in a later main loop iteration, so waiting from
+            // here cannot miss them. n > 0: the group was loaded already.
+            waits.push(n > 0 ? Promise.resolve()
+                : waitForSignal(model, 'items-changed', LOAD_TIMEOUT_MS, this._pending));
         }
         if (info.submenuAction && this._setSubmenuAction(info.submenuAction, true))
             waits.push(waitForSignal(model, 'items-changed', SUBMENU_ACTION_TIMEOUT_MS, this._pending));
@@ -249,7 +253,7 @@ export class GtkMenuSource extends MenuSource {
                     continue;
                 out.push(makeItem({id: `${id}:sep`, type: 'separator'}));
                 const label = attr(model, i, 'label', 's');
-                if (label)
+                if (label && depth > 0) // no section headers in the bar itself
                     out.push(makeItem({id: `${id}:label`, label, enabled: false}));
                 this._collect(section, `${id}s`, depth, sectionDepth + 1, ctx, out);
                 out.push(makeItem({id: `${id}:end`, type: 'separator'}));
