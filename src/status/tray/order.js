@@ -1,0 +1,452 @@
+import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {Connections} from '../../shared/signals.js';
+
+const ORDER_KEY = 'status-order';
+const HIDDEN_KEY = 'status-hidden';
+const DRAG_THRESHOLD = 6;
+const SUPER = Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
+
+const STOCK_NAMES = {
+    quickSettings: () => _('Quick Settings'),
+    dateMenu: () => _('Clock'),
+    a11y: () => _('Accessibility'),
+    keyboard: () => _('Keyboard Layout'),
+    dwellClick: () => _('Dwell Click'),
+    screenRecording: () => _('Screen Recording'),
+    screenSharing: () => _('Screen Sharing'),
+};
+
+// Applies `status-order` and `status-hidden` to every item of the right box
+// of Main.panel, and lets the user rearrange them with Super + drag and hide
+// them with Super + right click.
+//
+// Items are the containers of Main.panel.statusArea entries whose parent is
+// the right box. Other children of the box (actors added without a role)
+// keep their index. Nothing ever leaves the right box.
+export class StatusOrder {
+    constructor(settings, log) {
+        this._settings = settings;
+        this._log = log;
+        this._box = Main.panel._rightBox;
+        this._connections = new Connections();
+        this._applyId = 0;
+        this._reordering = false;
+        // Children of the box in the order they would have without us.
+        this._natural = this._box.get_children();
+        // container -> {visible: what the Shell wants, handler id}
+        this._visibility = new Map();
+        this._drag = null;
+        this._swallowRelease = 0;
+        this._contextMenu = null;
+        this._contextIdleId = 0;
+        this._contextManager = new PopupMenu.PopupMenuManager(Main.panel);
+
+        this._connections.connect(this._box, 'child-added', (_b, actor) => this._onChildAdded(actor));
+        this._connections.connect(this._box, 'child-removed', (_b, actor) => this._onChildRemoved(actor));
+        this._connections.connect(this._box, 'captured-event', (_b, event) => this._onCapturedEvent(event));
+        this._connections.connect(this._settings, `changed::${ORDER_KEY}`, () => this.queueApply());
+        this._connections.connect(this._settings, `changed::${HIDDEN_KEY}`, () => this.queueApply());
+        // The Shell re-inserts and re-shows its own items on session mode
+        // changes; our handler runs after the panel's.
+        this._connections.connect(Main.sessionMode, 'updated', () => this.queueApply());
+
+        this._apply();
+    }
+
+    destroy() {
+        this._endDrag(false);
+        this._closeContextMenu();
+        if (this._applyId) {
+            GLib.source_remove(this._applyId);
+            this._applyId = 0;
+        }
+        this._connections.disconnectAll();
+        this._restore();
+        this._visibility.clear();
+        this._natural = [];
+    }
+
+    queueApply() {
+        if (this._applyId)
+            return;
+        this._applyId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
+            this._applyId = 0;
+            try {
+                this._apply();
+            } catch (e) {
+                this._log.error('applying status order failed:', e);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // ---- bookkeeping -----------------------------------------------------
+
+    _onChildAdded(actor) {
+        if (this._reordering)
+            return;
+        if (!this._natural.includes(actor)) {
+            let prev = actor.get_previous_sibling();
+            while (prev && !this._natural.includes(prev))
+                prev = prev.get_previous_sibling();
+            const at = prev ? this._natural.indexOf(prev) + 1 : 0;
+            this._natural.splice(at, 0, actor);
+        }
+        this.queueApply();
+    }
+
+    _onChildRemoved(actor) {
+        if (this._reordering)
+            return;
+        this._natural = this._natural.filter(a => a !== actor);
+        this._forgetVisibility(actor, true);
+        if (this._drag?.container === actor)
+            this._endDrag(false);
+        this.queueApply();
+    }
+
+    // [{role, container}] for every statusArea item in the right box, in the
+    // box's current child order.
+    _items() {
+        const byContainer = new Map();
+        for (const [role, indicator] of Object.entries(Main.panel.statusArea)) {
+            const container = indicator?.container;
+            if (container && container.get_parent() === this._box)
+                byContainer.set(container, role);
+        }
+        return this._box.get_children()
+            .filter(c => byContainer.has(c))
+            .map(c => ({role: byContainer.get(c), container: c}));
+    }
+
+    _roleOf(container) {
+        return this._items().find(i => i.container === container)?.role ?? null;
+    }
+
+    // Puts `wanted` (a subset of the box's children, in the wanted order)
+    // into the slots those children occupy now; other children stay put.
+    _arrange(wanted) {
+        const children = this._box.get_children();
+        const set = new Set(wanted);
+        const slots = [];
+        children.forEach((c, i) => set.has(c) && slots.push(i));
+        const target = children.slice();
+        slots.forEach((slot, i) => (target[slot] = wanted[i]));
+        this._reordering = true;
+        try {
+            for (let i = 0; i < target.length; i++) {
+                if (this._box.get_child_at_index(i) !== target[i])
+                    this._box.set_child_at_index(target[i], i);
+            }
+        } finally {
+            this._reordering = false;
+        }
+    }
+
+    // ---- order and hiding ------------------------------------------------
+
+    _apply() {
+        const items = this._items();
+        const order = this._settings.get_strv(ORDER_KEY);
+
+        // Newly seen roles join the order next to their current neighbours,
+        // so a new item stays where its owner put it.
+        let changed = false;
+        items.forEach((item, i) => {
+            if (order.includes(item.role))
+                return;
+            const next = items.slice(i + 1).find(n => order.includes(n.role));
+            const prev = items.slice(0, i).reverse().find(p => order.includes(p.role));
+            if (next)
+                order.splice(order.indexOf(next.role), 0, item.role);
+            else if (prev)
+                order.splice(order.indexOf(prev.role) + 1, 0, item.role);
+            else
+                order.push(item.role);
+            changed = true;
+        });
+        if (changed)
+            this._settings.set_strv(ORDER_KEY, order);
+
+        if (!this._drag) {
+            const sorted = items.slice().sort((a, b) =>
+                order.indexOf(a.role) - order.indexOf(b.role));
+            this._arrange(sorted.map(i => i.container));
+        }
+
+        const hidden = new Set(this._settings.get_strv(HIDDEN_KEY));
+        for (const {role, container} of items)
+            this._setHidden(container, hidden.has(role));
+    }
+
+    _setHidden(container, hide) {
+        let state = this._visibility.get(container);
+        if (!hide) {
+            if (state)
+                this._forgetVisibility(container, false);
+            return;
+        }
+        if (!state) {
+            state = {visible: container.visible, id: 0, busy: false};
+            state.id = container.connect('notify::visible', () => {
+                if (state.busy)
+                    return;
+                // Someone else (the Shell, the item's owner) changed it:
+                // remember what they want, keep it hidden for now.
+                state.visible = container.visible;
+                if (container.visible) {
+                    state.busy = true;
+                    container.hide();
+                    state.busy = false;
+                }
+            });
+            this._visibility.set(container, state);
+        }
+        if (container.visible) {
+            state.busy = true;
+            container.hide();
+            state.busy = false;
+        }
+    }
+
+    _forgetVisibility(container, gone) {
+        const state = this._visibility.get(container);
+        if (!state)
+            return;
+        this._visibility.delete(container);
+        try {
+            container.disconnect(state.id);
+        } catch {}
+        if (!gone) {
+            state.busy = true;
+            container.visible = state.visible;
+        }
+    }
+
+    _restore() {
+        for (const container of [...this._visibility.keys()])
+            this._forgetVisibility(container, false);
+        const children = new Set(this._box.get_children());
+        this._arrange(this._natural.filter(a => children.has(a)));
+    }
+
+    // ---- Super + drag, Super + right click ----------------------------------
+
+    _itemAt(source) {
+        let actor = source;
+        while (actor && actor.get_parent() !== this._box)
+            actor = actor.get_parent();
+        if (!actor)
+            return null;
+        const role = this._roleOf(actor);
+        return role ? {role, container: actor} : null;
+    }
+
+    _onCapturedEvent(event) {
+        try {
+            return this._handleEvent(event);
+        } catch (e) {
+            this._log.error('status item event failed:', e);
+            this._endDrag(false);
+            return Clutter.EVENT_PROPAGATE;
+        }
+    }
+
+    _handleEvent(event) {
+        const type = event.type();
+
+        if (this._drag) {
+            if (type === Clutter.EventType.MOTION) {
+                this._dragMotion(event.get_coords()[0]);
+                return Clutter.EVENT_STOP;
+            }
+            if (type === Clutter.EventType.BUTTON_RELEASE) {
+                if (event.get_button() === this._drag.button)
+                    this._endDrag(true);
+                return Clutter.EVENT_STOP;
+            }
+            if (type === Clutter.EventType.KEY_PRESS &&
+                event.get_key_symbol() === Clutter.KEY_Escape) {
+                this._endDrag(false);
+                this.queueApply();
+                return Clutter.EVENT_STOP;
+            }
+            if (type === Clutter.EventType.BUTTON_PRESS || type === Clutter.EventType.SCROLL)
+                return Clutter.EVENT_STOP;
+            return Clutter.EVENT_PROPAGATE;
+        }
+
+        if (type === Clutter.EventType.BUTTON_RELEASE && this._swallowRelease === event.get_button()) {
+            this._swallowRelease = 0;
+            return Clutter.EVENT_STOP;
+        }
+
+        if (type !== Clutter.EventType.BUTTON_PRESS || !(event.get_state() & SUPER))
+            return Clutter.EVENT_PROPAGATE;
+
+        const item = this._itemAt(event.get_source());
+        if (!item)
+            return Clutter.EVENT_PROPAGATE;
+
+        const button = event.get_button();
+        if (button === Clutter.BUTTON_PRIMARY) {
+            this._startDrag(item, button, event.get_coords()[0]);
+            return Clutter.EVENT_STOP;
+        }
+        if (button === Clutter.BUTTON_SECONDARY) {
+            this._swallowRelease = button;
+            this._openContextMenu(item);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+
+    _startDrag(item, button, x) {
+        this._closeContextMenu();
+        Main.panel.menuManager.activeMenu?.close();
+        this._drag = {
+            ...item,
+            button,
+            startX: x,
+            moved: false,
+            grab: global.stage.grab(this._box),
+        };
+    }
+
+    _dragMotion(x) {
+        const drag = this._drag;
+        if (!drag.moved) {
+            if (Math.abs(x - drag.startX) < DRAG_THRESHOLD)
+                return;
+            drag.moved = true;
+            drag.opacity = drag.container.opacity;
+            drag.container.opacity = 160;
+            drag.container.add_style_class_name('banana-status-tray-dragging');
+        }
+        const containers = this._items().map(i => i.container);
+        const others = containers.filter(c => c !== drag.container);
+        let index = 0;
+        for (const c of others) {
+            if (!c.visible)
+                continue;
+            const [cx] = c.get_transformed_position();
+            const [w] = c.get_transformed_size();
+            if (x > cx + w / 2)
+                index = others.indexOf(c) + 1;
+        }
+        const wanted = others.slice();
+        wanted.splice(index, 0, drag.container);
+        if (wanted.some((c, i) => c !== containers[i]))
+            this._arrange(wanted);
+    }
+
+    _endDrag(commit) {
+        const drag = this._drag;
+        if (!drag)
+            return;
+        this._drag = null;
+        try {
+            drag.grab?.dismiss();
+        } catch {}
+        if (drag.moved) {
+            drag.container.opacity = drag.opacity;
+            drag.container.remove_style_class_name('banana-status-tray-dragging');
+        }
+        if (commit && drag.moved)
+            this._saveCurrentOrder();
+    }
+
+    // Writes the box's current arrangement into status-order. Roles that are
+    // not in the box right now keep their place in the list.
+    _saveCurrentOrder() {
+        const current = this._items().map(i => i.role);
+        const present = new Set(current);
+        const order = this._settings.get_strv(ORDER_KEY);
+        current.filter(r => !order.includes(r)).forEach(r => order.push(r));
+        let k = 0;
+        const next = order.map(r => (present.has(r) ? current[k++] : r));
+        if (next.some((r, i) => r !== order[i]) || next.length !== order.length)
+            this._settings.set_strv(ORDER_KEY, next);
+    }
+
+    _nameOf(role) {
+        if (STOCK_NAMES[role])
+            return STOCK_NAMES[role]();
+        const indicator = Main.panel.statusArea[role];
+        const name = indicator?.bananaTitle || indicator?.accessible_name;
+        return name || role;
+    }
+
+    _openContextMenu({role, container}) {
+        this._closeContextMenu();
+        const menu = new PopupMenu.PopupMenu(container, 0.5, St.Side.TOP);
+        menu.actor.add_style_class_name('panel-menu');
+        menu.actor.add_style_class_name('banana-status-tray-context-menu');
+        Main.uiGroup.add_child(menu.actor);
+        menu.actor.hide();
+        this._contextManager.addMenu(menu);
+
+        const hidden = this._settings.get_strv(HIDDEN_KEY);
+        const visibleCount = this._items()
+            .filter(i => i.container.visible && !hidden.includes(i.role)).length;
+
+        const hide = menu.addAction(_('Hide “%s”').replace('%s', this._nameOf(role)), () => {
+            const list = this._settings.get_strv(HIDDEN_KEY);
+            if (!list.includes(role))
+                this._settings.set_strv(HIDDEN_KEY, [...list, role]);
+        });
+        // Keep at least one item, so Super + right click stays reachable.
+        hide.setSensitive(visibleCount > 1);
+
+        const sub = new PopupMenu.PopupSubMenuMenuItem(_('Show Hidden Items'));
+        if (hidden.length === 0) {
+            sub.setSensitive(false);
+        } else {
+            for (const r of hidden) {
+                sub.menu.addAction(this._nameOf(r), () => {
+                    this._settings.set_strv(HIDDEN_KEY,
+                        this._settings.get_strv(HIDDEN_KEY).filter(h => h !== r));
+                });
+            }
+            if (hidden.length > 1) {
+                sub.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+                sub.menu.addAction(_('Show All'), () => this._settings.set_strv(HIDDEN_KEY, []));
+            }
+        }
+        menu.addMenuItem(sub);
+
+        menu.connect('open-state-changed', (_m, open) => {
+            if (open || this._contextMenu !== menu || this._contextIdleId)
+                return;
+            // Destroy once the click handler and the close have finished.
+            this._contextIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._contextIdleId = 0;
+                if (this._contextMenu === menu)
+                    this._closeContextMenu();
+                return GLib.SOURCE_REMOVE;
+            });
+        });
+        this._contextMenu = menu;
+        Main.panel.menuManager.activeMenu?.close();
+        menu.open();
+    }
+
+    _closeContextMenu() {
+        if (this._contextIdleId) {
+            GLib.source_remove(this._contextIdleId);
+            this._contextIdleId = 0;
+        }
+        const menu = this._contextMenu;
+        if (!menu)
+            return;
+        this._contextMenu = null;
+        // destroy() closes the menu (the manager drops its grab) and then
+        // removes it from the manager.
+        menu.destroy();
+    }
+}
