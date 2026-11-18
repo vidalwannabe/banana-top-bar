@@ -15,9 +15,13 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 //   toggled:   boolean (only meaningful when toggle is set)
 //   icon:      Gio.Icon | null
 //   accel:     string | null, display form such as 'Ctrl+Shift+S'
+//   action:    string | null, optional, the app's action name ('app.about'),
+//              so the UI can find About/Settings without matching labels
 //   children:  MenuItem[] (submenus; may be empty until aboutToShow resolves)
 //
 // MenuSource: one app window's menu bar.
+// After each 'changed', getRoot() returns new MenuItem objects: keep ids, not
+// objects, across changes. aboutToShow() updates `item.children` in place.
 export class MenuSource extends Signals.EventEmitter {
     // Top-level items, one per menu in the bar (File, Edit, ...). Each one
     // normally has type 'submenu'.
@@ -33,6 +37,16 @@ export class MenuSource extends Signals.EventEmitter {
     // children changed (the UI then re-reads `item.children`).
     async aboutToShow(_item) {
         return false;
+    }
+
+    // Call when a submenu closes (DBusMenu sends the 'closed' event; GTK
+    // resets the submenu action). Optional for sources.
+    aboutToHide(_item) {}
+
+    // Optional: items of the GTK 3 app menu, for the UI's app-name menu.
+    // Sources without one return null.
+    getAppMenu() {
+        return null;
     }
 
     // Signal 'changed': the tree changed; the UI re-reads getRoot().

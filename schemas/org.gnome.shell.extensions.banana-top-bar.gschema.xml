@@ -53,7 +53,7 @@
     <key name="system-menu-icon" type="s"><default>''</default><summary>Path to the system menu icon; empty uses the banana</summary></key>
     <key name="show-recent-items" type="b"><default>true</default><summary>Show Recent Items in the system menu</summary></key>
     <key name="recent-items-count" type="i"><range min="1" max="30"/><default>10</default><summary>Number of recent items</summary></key>
-    <key name="force-quit-shortcut" type="as"><default>['&lt;Control&gt;&lt;Alt&gt;Escape']</default><summary>Open the Force Quit dialog</summary></key>
+    <key name="force-quit-shortcut" type="as"><default>['&lt;Alt&gt;&lt;Super&gt;Escape']</default><summary>Open the Force Quit dialog</summary></key>
 
     <!-- Global menu -->
     <key name="show-app-name-bold" type="b"><default>true</default><summary>Show the focused app's name in bold</summary></key>

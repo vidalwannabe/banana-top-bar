@@ -4,6 +4,7 @@
   "description": "A top bar that follows the focused app, in the spirit of the macOS menu bar: system menu, global app menus, window menu, menu search, adaptive transparency, auto-hide, a bar on every monitor and a reorganizable status area.",
   "url": "https://github.com/vidalwannabe/banana-top-bar",
   "settings-schema": "org.gnome.shell.extensions.banana-top-bar",
+  "gettext-domain": "banana-top-bar",
   "shell-version": [
     "48"
   ],

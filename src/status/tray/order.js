@@ -49,6 +49,11 @@ export class StatusOrder {
         this._connections.connect(this._box, 'child-added', (_b, actor) => this._onChildAdded(actor));
         this._connections.connect(this._box, 'child-removed', (_b, actor) => this._onChildRemoved(actor));
         this._connections.connect(this._box, 'captured-event', (_b, event) => this._onCapturedEvent(event));
+        // The Shell destroys the panel on shutdown while we are still enabled.
+        this._connections.connect(this._box, 'destroy', () => {
+            this._boxGone = true;
+            this._connections.disconnectAll();
+        });
         this._connections.connect(this._settings, `changed::${ORDER_KEY}`, () => this.queueApply());
         this._connections.connect(this._settings, `changed::${HIDDEN_KEY}`, () => this.queueApply());
         // The Shell re-inserts and re-shows its own items on session mode
@@ -72,7 +77,7 @@ export class StatusOrder {
     }
 
     queueApply() {
-        if (this._applyId)
+        if (this._applyId || this._boxGone)
             return;
         this._applyId = GLib.idle_add(GLib.PRIORITY_DEFAULT, () => {
             this._applyId = 0;
@@ -101,6 +106,8 @@ export class StatusOrder {
     }
 
     _onChildRemoved(actor) {
+        if (this._boxGone)
+            return;
         if (this._reordering)
             return;
         this._natural = this._natural.filter(a => a !== actor);
@@ -155,6 +162,8 @@ export class StatusOrder {
     // ---- order and hiding ------------------------------------------------
 
     _apply() {
+        if (this._boxGone)
+            return;
         const items = this._items();
         const order = this._settings.get_strv(ORDER_KEY);
 
@@ -235,6 +244,8 @@ export class StatusOrder {
     }
 
     _restore() {
+        if (this._boxGone)
+            return;
         for (const container of [...this._visibility.keys()])
             this._forgetVisibility(container, false);
         const children = new Set(this._box.get_children());

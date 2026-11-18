@@ -55,6 +55,12 @@ export class ClockWidget extends Widget {
 
         this.connections.connect(this._box, 'child-added', () => this._syncOwner());
         this.connections.connect(this._box, 'child-removed', () => this._syncOwner());
+        // When the Shell shuts down it destroys the panel while we are still
+        // enabled; stop reacting to its children from then on.
+        this.connections.connect(this._box, 'destroy', () => {
+            this._boxGone = true;
+            this.connections.disconnectObject(this._box);
+        });
         for (const key of DESKTOP_KEYS) {
             if (this._interface.settings_schema.has_key(key))
                 this.connections.connect(this._interface, `changed::${key}`, () => this._restart());
@@ -104,7 +110,8 @@ export class ClockWidget extends Widget {
             this._stockLabel.visible = this._savedStockVisible;
         this._hidStock = false;
         this._dateMenu.label_actor = this._savedLabelActor;
-        this._label.destroy();
+        if (!this._boxGone)
+            this._label.destroy();
         this._label = null;
         this._secondaryLabels.clear();
         this._foreignLabel = null;
@@ -125,6 +132,8 @@ export class ClockWidget extends Widget {
     }
 
     _syncOwner() {
+        if (this._boxGone || !this._label)
+            return;
         const foreign = this._findForeignLabel();
         if (foreign !== this._foreignLabel) {
             if (this._foreignLabel)
