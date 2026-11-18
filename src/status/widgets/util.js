@@ -8,16 +8,17 @@ export const CSS_PREFIX = 'banana-status-widgets';
 
 // Default left-to-right order of our buttons in the right box, all of them
 // before quickSettings. The status-tray module applies the user's order later.
+// The split system icons come last, right before Quick Settings, in GNOME's
+// own order, so they sit where the Quick Settings icons were.
 const DEFAULT_ORDER = [
     'now-playing',
-    'privacy',
-    'dnd',
     'user-switcher',
+    'search',
+    'dnd',
+    'wifi',
     'bluetooth',
     'sound',
     'battery',
-    'wifi',
-    'search',
 ];
 
 function rankOf(name) {

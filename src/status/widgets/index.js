@@ -7,7 +7,6 @@ import {SplitIndicatorsWidget} from './split.js';
 import {NowPlayingWidget} from './nowPlaying.js';
 import {PrivacyWidget} from './privacy.js';
 import {UserSwitcherWidget} from './userSwitcher.js';
-import {ControlCenterWidget} from './controlCenter.js';
 
 // Each widget lives in its own file and is enabled while `active()` is true.
 // `keys` are the settings that can change `active()`; settings that only
@@ -27,8 +26,6 @@ const WIDGETS = [
         active: s => getBoolean(s, 'show-privacy-indicators', true)},
     {Class: UserSwitcherWidget, keys: ['show-user-switcher'],
         active: s => getBoolean(s, 'show-user-switcher', false)},
-    {Class: ControlCenterWidget, keys: ['control-center-style'],
-        active: s => getBoolean(s, 'control-center-style', true)},
 ];
 
 export class StatusWidgetsModule extends BananaModule {
