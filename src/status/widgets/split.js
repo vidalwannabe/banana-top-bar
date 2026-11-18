@@ -6,6 +6,7 @@
 // charge, mute). It goes back to Quick Settings on disable or when its show-*
 // key turns off. The menu reuses GNOME's own toggles (Wi-Fi, Bluetooth) and
 // the mixer (volume), and ends with a shortcut to the matching Settings panel.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -291,9 +292,76 @@ class SplitIcon {
     }
 }
 
+// Any other icon in the Quick Settings group (night light, camera,
+// microphone, location, and icons other extensions add there, such as
+// GSConnect): its own button that opens Quick Settings when clicked.
+const OtherButton = GObject.registerClass({
+    GTypeName: 'BananaStatusWidgetsOtherSplitButton',
+}, class OtherButton extends PanelMenu.Button {
+    _init() {
+        super._init(0.5, _('Quick Settings'), true);
+        this.add_style_class_name(`${CSS_PREFIX}-split`);
+        this.box = new St.BoxLayout({style_class: 'panel-status-indicators-box'});
+        this.add_child(this.box);
+    }
+
+    vfunc_event(event) {
+        const type = event.type();
+        if (type === Clutter.EventType.BUTTON_RELEASE || type === Clutter.EventType.TOUCH_END) {
+            Main.panel.statusArea.quickSettings?.menu.toggle();
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    }
+});
+
+class OtherIcon {
+    constructor(actor) {
+        this._actor = actor;
+        this._stash = new StockStash();
+        this.button = new OtherButton();
+        this._stash.detach(actor);
+        this.button.box.add_child(actor);
+        this._visibleId = actor.connect('notify::visible', () => this._syncVisible());
+        this._destroyId = actor.connect('destroy', () => {
+            // Its owner (another extension) went away: drop the button.
+            this._actor = null;
+            this.onGone?.();
+        });
+        this._syncVisible();
+        // A stable name (the saved bar order refers to it): the indicator's
+        // class, plus a number if two share it.
+        const base = `qs-${(actor.constructor?.name || 'icon').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}`;
+        let name = base;
+        for (let n = 2; Main.panel.statusArea[`banana-${name}`]; n++)
+            name = `${base}-${n}`;
+        addToPanel(name, this.button);
+    }
+
+    _syncVisible() {
+        if (this._actor && this.button)
+            this.button.visible = this._actor.visible;
+    }
+
+    destroy() {
+        if (!this.button)
+            return;
+        if (this._actor) {
+            this._actor.disconnect(this._visibleId);
+            this._actor.disconnect(this._destroyId);
+            if (this._actor.get_parent() === this.button.box)
+                this.button.box.remove_child(this._actor);
+            this._stash.restoreAll();
+        }
+        this.button.destroy();
+        this.button = null;
+    }
+}
+
 export class SplitIndicatorsWidget extends Widget {
     enable() {
         this._icons = new Map();
+        this._others = new Map(); // stock or foreign indicator -> OtherIcon
         this._ready = false;
         for (const spec of SPECS)
             this.onSetting(spec.key, () => this._sync());
@@ -315,6 +383,8 @@ export class SplitIndicatorsWidget extends Widget {
                 style_class: `system-status-icon ${CSS_PREFIX}-control-center-icon`,
             });
             qs._indicators.add_child(this._ccIcon);
+            // Icons can join the group later (another extension enabled).
+            this.connections.connect(qs._indicators, 'child-added', () => this.idle(() => this._sync()));
             this._sync();
         });
     }
@@ -329,6 +399,14 @@ export class SplitIndicatorsWidget extends Widget {
             }
         }
         this._icons = null;
+        for (const other of [...(this._others?.values() ?? [])].reverse()) {
+            try {
+                other.destroy();
+            } catch (e) {
+                this.log.error('restoring a Quick Settings icon failed:', e);
+            }
+        }
+        this._others = null;
         this._ccIcon?.destroy();
         this._ccIcon = null;
         this._qs = null;
@@ -365,6 +443,22 @@ export class SplitIndicatorsWidget extends Widget {
             } else if (!want && have) {
                 have.destroy();
                 this._icons.delete(spec.name);
+            }
+        }
+
+        // Everything still in the group, except Quick Settings' own icon.
+        for (const actor of [...this._qs._indicators.get_children()]) {
+            if (actor === this._ccIcon || this._others.has(actor))
+                continue;
+            try {
+                const other = new OtherIcon(actor);
+                other.onGone = () => {
+                    this._others?.delete(actor);
+                    other.destroy();
+                };
+                this._others.set(actor, other);
+            } catch (e) {
+                this.log.error('splitting a Quick Settings icon failed:', e);
             }
         }
     }
