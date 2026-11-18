@@ -92,7 +92,8 @@ function captureShortcut(parent, title, onDone) {
         justify: Gtk.Justification.CENTER,
     });
     const hint = new Gtk.Label({
-        label: _('Escape cancels. Backspace disables the shortcut.'),
+        label: _('Escape cancels. Backspace disables the shortcut. ' +
+            'Shortcuts that GNOME already uses, such as Super+L, may not reach this window.'),
         wrap: true,
         justify: Gtk.Justification.CENTER,
         css_classes: ['dim-label'],
@@ -132,6 +133,9 @@ function captureShortcut(parent, title, onDone) {
     const keys = new Gtk.EventControllerKey({propagation_phase: Gtk.PropagationPhase.CAPTURE});
     keys.connect('key-pressed', (controller, keyval, keycode, state) => {
         const {action, accelerator} = readKeyPress(controller, keyval, keycode, state);
+        // The error describes the last key only; a modifier press keeps it.
+        if (action !== 'wait')
+            error.visible = action === 'invalid';
         switch (action) {
         case 'cancel':
             dialog.close();

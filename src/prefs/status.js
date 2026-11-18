@@ -190,9 +190,9 @@ function clockGroup(ctx) {
     });
 
     const format = text => (text ? GLib.DateTime.new_now_local().format(text) : null) || null;
+    // The preview follows every keystroke; the setting changes only on apply or Enter.
     const update = () => {
-        const text = entry.text;
-        const result = format(text);
+        const result = format(entry.text);
         if (result === null) {
             entry.add_css_class('error');
             preview.subtitle = _('Not a valid format');
@@ -200,9 +200,15 @@ function clockGroup(ctx) {
         }
         entry.remove_css_class('error');
         preview.subtitle = GLib.markup_escape_text(result, -1);
-        if (text !== settings.get_string(key))
+    };
+    const save = () => {
+        const text = entry.text;
+        if (format(text) !== null && text !== settings.get_string(key))
             settings.set_string(key, text);
     };
+    entry.show_apply_button = true;
+    entry.connect('apply', save);
+    entry.connect('entry-activated', save);
     const sync = () => {
         if (entry.text !== settings.get_string(key))
             entry.text = settings.get_string(key);
