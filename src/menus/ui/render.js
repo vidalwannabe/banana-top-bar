@@ -245,6 +245,13 @@ export function fillPopupMenu(popupMenu, source, items) {
     return renderList(popupMenu, source, items, 0);
 }
 
+// Renders the children of a top-level `item` into `menu` without asking the
+// app anything (no aboutToShow), for menus drawn ahead of time.
+export function renderTopMenu(menu, source, item) {
+    watch(menu);
+    renderChildren(menu, source, item, 1);
+}
+
 // Renders the children of a top-level `item` into `menu`, with a placeholder
 // when it has none yet, then calls aboutToShow and re-renders on change.
 export function fillTopMenu(menu, source, item) {
