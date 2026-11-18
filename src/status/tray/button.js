@@ -158,7 +158,9 @@ class BananaTrayButton extends PanelMenu.Button {
             return;
         }
         const p = this._item.props;
-        if (p.itemIsMenu || !this._item.hasActivate) {
+        // Like macOS (and most trays): a click opens the item's menu when it
+        // has one; Activate is for items without a menu.
+        if (p.itemIsMenu || p.menu || !this._item.hasActivate) {
             this._openMenu();
             return;
         }

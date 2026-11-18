@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
@@ -61,7 +62,29 @@ export class GlobalMenuModule extends BananaModule {
             },
         });
 
+        // Clicking the empty desktop moves to the Desktop menu, like clicking
+        // the desktop on macOS gives the Finder's menus: GNOME itself keeps
+        // the last window focused, so drop the focus here.
+        this.connections.connect(global.stage, 'captured-event', (_s, event) => this._onStageEvent(event));
+
         this._refresh();
+    }
+
+    _onStageEvent(event) {
+        if (event.type() !== Clutter.EventType.BUTTON_RELEASE ||
+            event.get_button() !== Clutter.BUTTON_PRIMARY || Main.overview.visible ||
+            !this.settings.get_boolean('show-desktop-menu'))
+            return Clutter.EVENT_PROPAGATE;
+        try {
+            const target = global.stage.get_event_actor(event);
+            const onDesktop = target instanceof Meta.BackgroundActor ||
+                (target && Main.layoutManager._backgroundGroup?.contains(target));
+            if (onDesktop && global.display.focus_window)
+                global.display.unset_input_focus?.(event.get_time());
+        } catch (e) {
+            this.log.error('desktop click failed:', e);
+        }
+        return Clutter.EVENT_PROPAGATE;
     }
 
     disable() {

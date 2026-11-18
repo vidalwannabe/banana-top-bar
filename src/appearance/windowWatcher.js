@@ -9,7 +9,9 @@ import {Timers, intersect} from './util.js';
 const log = makeLogger('appearance:windows');
 const DEBOUNCE = 80;
 // A frame this close (logical px) below the bar still counts as touching it.
-const TOUCH_TOLERANCE = 2;
+// A window this close below the bar counts as touching it (logical px):
+// tiling extensions leave a gap around windows (Tiling Shell: 10 px).
+const TOUCH_TOLERANCE = 12;
 
 const IGNORED_TYPES = new Set([
     Meta.WindowType.DESKTOP,

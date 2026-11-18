@@ -43,6 +43,7 @@ export class AutohideModule extends BananaModule {
         this._strip = null;
         this._saved = null;
         this._overviewLayout = null;
+        this._unredirectOff = false;
 
         for (const key of ['autohide-mode', 'reveal-delay', 'hide-delay'])
             this.onSetting(key, () => this._syncMode());
@@ -151,6 +152,10 @@ export class AutohideModule extends BananaModule {
         }
         this._hidden = false;
         this._revealed = false;
+        if (this._unredirectOff) {
+            this._unredirectOff = false;
+            global.compositor.enable_unredirect();
+        }
         if (this._saved) {
             const data = this._chromeData();
             if (data) {
@@ -270,13 +275,32 @@ export class AutohideModule extends BananaModule {
         this._startWatch();
     }
 
+    // A full-screen window is drawn straight to the screen (unredirected),
+    // which skips the Shell's own drawing: a bar shown over it would vanish
+    // as soon as its slide animation ends. Keep the compositor drawing while
+    // the bar is shown over a full-screen window.
+    _syncUnredirect() {
+        const want = this._mode !== 'never' && !this._hidden && !this._panelGone &&
+            Boolean(this._layout.primaryMonitor?.inFullscreen);
+        if (want === this._unredirectOff)
+            return;
+        this._unredirectOff = want;
+        if (want)
+            global.compositor.disable_unredirect();
+        else
+            global.compositor.enable_unredirect();
+    }
+
     _show(animate) {
         this._setInput(true);
         if (this._strip)
             this._strip.visible = false;
-        if (!this._hidden && Main.panel.translation_y === 0)
+        if (!this._hidden && Main.panel.translation_y === 0) {
+            this._syncUnredirect();
             return;
+        }
         this._hidden = false;
+        this._syncUnredirect();
         this._slide(0, animate);
     }
 
@@ -289,6 +313,7 @@ export class AutohideModule extends BananaModule {
         this._slide(-this._panelBox.height, animate, () => {
             if (this._hidden)
                 this._setInput(false);
+            this._syncUnredirect();
         });
         if (this._strip)
             this._strip.visible = true;

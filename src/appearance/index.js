@@ -28,10 +28,11 @@ const SAMPLE_MIN_INTERVAL = 400;
 const SAMPLE_RETRY_DELAY = 1000;
 // How far below the window's top edge the header bar color is read (logical
 // px): past the header bar's 1 px top highlight, above its buttons' middle.
-const SAMPLE_OFFSET = 8;
-// Where across the window the color is read (fractions of its width): away
-// from the centered title and from the buttons at both ends.
-const SAMPLE_XS = [0.12, 0.3, 0.7];
+const SAMPLE_OFFSETS = [3, 8];
+// Where across the window the color is read (fractions of its width). The
+// most common color wins, so tabs, a title or a button under a few points do
+// not decide it.
+const SAMPLE_XS = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 const KEYS = [
     'panel-style', 'blur-radius', 'background-opacity', 'adaptive-text-color',
@@ -75,6 +76,14 @@ export class AppearanceModule extends BananaModule {
             this._apply();
         });
         this.connections.connect(global.display, 'notify::focus-window', () => this._queueSample());
+        this._grabbing = false;
+        this.connections.connect(global.display, 'grab-op-begin', () => {
+            this._grabbing = true;
+        });
+        this.connections.connect(global.display, 'grab-op-end', () => {
+            this._grabbing = false;
+            this._queueSample();
+        });
 
         this._settingsChanged(false);
     }
@@ -303,15 +312,22 @@ export class AppearanceModule extends BananaModule {
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
         const barBottom = monitor.y + Main.layoutManager.panelBox.height;
         const top = Math.max(rect.y, barBottom);
-        const y = Math.min(top + SAMPLE_OFFSET * scale, rect.y + rect.height - 1);
-        return {window, points: SAMPLE_XS.map(f => [rect.x + rect.width * f, y])};
+        const points = [];
+        for (const offset of SAMPLE_OFFSETS) {
+            const y = Math.min(top + offset * scale, rect.y + rect.height - 1);
+            for (const f of SAMPLE_XS)
+                points.push([rect.x + rect.width * f, y]);
+        }
+        return {window, points};
     }
 
     async _sample() {
         if (!this._tintWanted())
             return;
-        // A menu or dialog could cover the point; try again later.
-        if (Main.panel.menuManager.activeMenu || Main.modalCount > 0) {
+        // A menu or dialog could cover the point, and while a window is
+        // dragged GNOME and tiling extensions draw dark snap previews over
+        // it: try again later (grab-op-end also triggers a sample).
+        if (Main.panel.menuManager.activeMenu || Main.modalCount > 0 || this._grabbing) {
             this._timers.add('sample', SAMPLE_RETRY_DELAY, () => this._sample());
             return;
         }
