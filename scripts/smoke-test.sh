@@ -3,6 +3,9 @@
 # enables it, disables it, enables it again, and prints the extension state and
 # every log line from the extension or from JS errors.
 # Usage: scripts/smoke-test.sh [seconds]   (needs ~600 MB of free memory)
+# BANANA_SMOKE_SET="key value;key value" changes extension settings one by
+# one (a second apart) after the enable/disable cycle, e.g.
+#   BANANA_SMOKE_SET="autohide-mode 'always';autohide-mode 'never'" scripts/smoke-test.sh
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 UUID="$(sed -n 's/.*"uuid": *"\([^"]*\)".*/\1/p' "$ROOT/metadata.json")"
@@ -31,6 +34,16 @@ dbus-run-session -- bash -c '
     echo "after start:   $(state)"
     call DisableExtension >/dev/null; sleep 1; echo "after disable: $(state)"
     call EnableExtension >/dev/null; sleep 1; echo "after enable:  $(state)"
+    # The Shell starts in the overview; leave it so the session looks normal.
+    gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+        --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive "<false>" >/dev/null 2>&1
+    sleep 1
+    IFS=";" read -ra sets <<< "${BANANA_SMOKE_SET:-}"
+    for kv in "${sets[@]}"; do
+        [ -n "$kv" ] || continue
+        eval "gsettings --schemadir \"'"$EXT"'/schemas\" set org.gnome.shell.extensions.banana-top-bar $kv"
+        sleep 1; echo "after set $kv: $(state)"
+    done
     sleep '"$SECS"'
     echo "at the end:    $(state)"
     kill $pid; wait $pid 2>/dev/null
