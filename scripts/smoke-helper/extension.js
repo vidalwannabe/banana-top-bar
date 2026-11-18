@@ -3,6 +3,7 @@
 // can run JavaScript in it and read the result. It is never part of the
 // Banana Top Bar package and must never be installed in a real session.
 import Clutter from 'gi://Clutter';
+import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -39,9 +40,9 @@ export default class SmokeHelper {
         let result;
         try {
             // eslint-disable-next-line no-new-func
-            const fn = new Function('Main', 'GLib', 'Gio', 'Meta', 'Shell', 'St', 'Clutter',
+            const fn = new Function('Main', 'GLib', 'Gio', 'Meta', 'Shell', 'St', 'Clutter', 'Cogl',
                 `return (async () => { ${code} })();`);
-            const value = await fn(Main, GLib, Gio, Meta, Shell, St, Clutter);
+            const value = await fn(Main, GLib, Gio, Meta, Shell, St, Clutter, Cogl);
             result = value === undefined ? 'undefined' : JSON.stringify(value);
         } catch (e) {
             result = `ERROR ${e}\n${e?.stack ?? ''}`;
