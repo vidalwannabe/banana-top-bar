@@ -12,7 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Connections} from '../shared/signals.js';
-import {acceleratorLabel, expandHome} from './util.js';
+import {acceleratorLabel, expandHome, isCancelled} from './util.js';
 
 const SETTINGS_APP = 'org.gnome.Settings.desktop';
 const SOFTWARE_APP = 'org.gnome.Software.desktop';
@@ -206,12 +206,21 @@ class SystemMenuButton extends PanelMenu.Button {
         try {
             items = await module.recent.list(this._settings.get_int('recent-items-count'));
         } catch (e) {
+            if (isCancelled(e))
+                return;
             module.log.error('could not read recent items:', e);
             items = [];
         }
         if (generation !== this._recentGeneration || this._destroyed)
             return;
+        try {
+            this._fillRecent(module, items);
+        } catch (e) {
+            module.log.error('could not show recent items:', e);
+        }
+    }
 
+    _fillRecent(module, items) {
         const section = this._recentItem.menu;
         section.removeAll();
         if (items.length === 0) {
