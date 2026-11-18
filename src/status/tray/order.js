@@ -104,7 +104,11 @@ export class StatusOrder {
         if (this._reordering)
             return;
         this._natural = this._natural.filter(a => a !== actor);
-        this._forgetVisibility(actor, true);
+        // Give the item back the visibility its owner wanted, so it is not
+        // left hidden when it comes back or after disable().
+        this._forgetVisibility(actor, false);
+        if (this._contextMenu?.sourceActor === actor)
+            this._closeContextMenu();
         if (this._drag?.container === actor)
             this._endDrag(false);
         this.queueApply();
@@ -224,7 +228,9 @@ export class StatusOrder {
         } catch {}
         if (!gone) {
             state.busy = true;
-            container.visible = state.visible;
+            try {
+                container.visible = state.visible;
+            } catch {}
         }
     }
 

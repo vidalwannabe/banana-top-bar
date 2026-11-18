@@ -65,16 +65,12 @@ export function isCancelled(e) {
 // Opens a private connection to the session bus, so the names we own do not
 // collide with other code in the Shell process that uses Gio.DBus.session
 // (another tray extension would get ALREADY_OWNER and share our export path).
-// The address comes from the environment the Shell already has; the fallback
-// only reads the environment / runtime dir as well, it sends no message.
+// The address comes from the environment the Shell already has.
 export function openSessionConnection(cancellable) {
     return new Promise((resolve, reject) => {
-        let address = GLib.getenv('DBUS_SESSION_BUS_ADDRESS');
-        try {
-            if (!address)
-                address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, null);
-        } catch (e) {
-            reject(e);
+        const address = GLib.getenv('DBUS_SESSION_BUS_ADDRESS');
+        if (!address) {
+            reject(new Error('DBUS_SESSION_BUS_ADDRESS is not set'));
             return;
         }
         Gio.DBusConnection.new_for_address(address,
