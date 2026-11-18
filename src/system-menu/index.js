@@ -36,11 +36,13 @@ export class SystemMenuModule extends BananaModule {
 
         this._keybindingAdded = false;
         try {
-            Main.wm.addKeybinding(FORCE_QUIT_KEY, this.settings,
+            const action = Main.wm.addKeybinding(FORCE_QUIT_KEY, this.settings,
                 Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
                 Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW | Shell.ActionMode.POPUP,
-                () => this.openForceQuit());
-            this._keybindingAdded = true;
+                () => this._run(() => this.openForceQuit()));
+            this._keybindingAdded = action !== Meta.KeyBindingAction.NONE;
+            if (!this._keybindingAdded)
+                this.log.warn('the Force Quit shortcut could not be registered');
         } catch (e) {
             this.log.error('could not add the Force Quit shortcut:', e);
         }
@@ -139,6 +141,14 @@ export class SystemMenuModule extends BananaModule {
             return null;
         }
         return dialog;
+    }
+
+    _run(callback) {
+        try {
+            callback();
+        } catch (e) {
+            this.log.error(e);
+        }
     }
 
     openAbout() {
