@@ -1,0 +1,4 @@
+/* Displays: secondary bars use the widget name 'panel' and copy Main.panel's
+ * style classes, so the theme's #panel rules and every
+ * `#panel.banana-top-bar` rule from other modules already apply to them.
+ * Rules that must only touch secondary bars use `.banana-displays-bar`. */
