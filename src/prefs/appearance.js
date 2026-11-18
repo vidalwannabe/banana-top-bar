@@ -13,7 +13,6 @@ export function appearancePage(ctx) {
     const p = page(_('Appearance'), 'applications-graphics-symbolic');
     p.add(backgroundGroup(ctx));
     p.add(adaptiveGroup(ctx));
-    p.add(accessibilityGroup(ctx));
     p.add(sizeGroup(ctx));
     return p;
 }
@@ -49,15 +48,6 @@ function adaptiveGroup(ctx) {
         _('Color the opaque bar like the maximized app\'s header bar'));
     ctx.settings.bind('opaque-when-window-touches', tint, 'sensitive', Gio.SettingsBindFlags.GET);
     g.add(tint);
-    return g;
-}
-
-function accessibilityGroup(ctx) {
-    const g = group(ctx, _('Accessibility'), '', MODULE);
-    g.add(switchRow(ctx, 'follow-high-contrast', _('Follow High Contrast'),
-        _('Use a plain, high contrast bar while GNOME\'s high contrast setting is on')));
-    g.add(switchRow(ctx, 'reduce-transparency', _('Reduce Transparency'),
-        _('Never draw the bar transparent or translucent')));
     return g;
 }
 
