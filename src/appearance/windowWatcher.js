@@ -1,17 +1,13 @@
 import Meta from 'gi://Meta';
-import St from 'gi://St';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Connections} from '../shared/signals.js';
 import {makeLogger} from '../shared/log.js';
-import {Timers, intersect} from './util.js';
+import {Timers} from './util.js';
 
 const log = makeLogger('appearance:windows');
 const DEBOUNCE = 80;
 // A frame this close (logical px) below the bar still counts as touching it.
-// A window this close below the bar counts as touching it (logical px):
-// tiling extensions leave a gap around windows (Tiling Shell: 10 px).
-const TOUCH_TOLERANCE = 12;
 
 const IGNORED_TYPES = new Set([
     Meta.WindowType.DESKTOP,
@@ -154,14 +150,10 @@ export class WindowWatcher extends Signals.EventEmitter {
         if (windows.length === 0)
             return [false, null, false];
 
-        const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const bottom = monitor.y + Main.layoutManager.panelBox.height + TOUCH_TOLERANCE * scale;
-        const touchers = windows.filter(w => {
-            if (w.maximized_vertically || w.fullscreen)
-                return true;
-            const rect = w.get_frame_rect();
-            return rect.y <= bottom && intersect(rect, monitor) !== null;
-        });
+        // Only maximized windows color the bar (not ones that merely touch
+        // it, tiled ones with gaps or full-screen ones).
+        const touchers = windows.filter(w =>
+            w.maximized_vertically && w.maximized_horizontally && !w.fullscreen);
         const focus = global.display.focus_window;
         const touchingWindow = touchers.includes(focus) ? focus : touchers.at(-1) ?? null;
         return [touchers.length > 0, touchingWindow, true];
