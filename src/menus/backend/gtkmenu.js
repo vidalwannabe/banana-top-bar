@@ -33,6 +33,10 @@ const log = makeLogger('menu-backend');
 //
 // Besides the MenuSource API it has getAppMenu(): the items of the GTK 3 app
 // menu (flattened, like one menu), or [] when the app has none.
+//
+// getRoot() returns new MenuItem objects after each 'changed'; across a
+// 'changed', keep only item ids, not the objects. aboutToShow() updates the
+// `children` of the item it gets in place.
 export class GtkMenuSource extends MenuSource {
     constructor(params) {
         super();
@@ -115,6 +119,13 @@ export class GtkMenuSource extends MenuSource {
         if (fresh && fresh !== item)
             item.children = fresh.children;
         return treeSignature(item.children ?? []) !== before;
+    }
+
+    // Optional hook (not yet in model.js): the submenu of `item` closed.
+    aboutToHide(item) {
+        const info = this._info.get(item?.id);
+        if (info?.submenuAction && !this._destroyed)
+            this._setSubmenuAction(info.submenuAction, false);
     }
 
     destroy() {
