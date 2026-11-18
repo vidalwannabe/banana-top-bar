@@ -26,8 +26,12 @@ const SAMPLE_FIRST_DELAY = 150;
 const SAMPLE_CONFIRM_DELAY = 700;
 const SAMPLE_MIN_INTERVAL = 400;
 const SAMPLE_RETRY_DELAY = 1000;
-// How far below the bar the header bar color is read (logical px).
-const SAMPLE_OFFSET = 4;
+// How far below the window's top edge the header bar color is read (logical
+// px): past the header bar's 1 px top highlight, above its buttons' middle.
+const SAMPLE_OFFSET = 8;
+// Where across the window the color is read (fractions of its width): away
+// from the centered title and from the buttons at both ends.
+const SAMPLE_XS = [0.12, 0.3, 0.7];
 
 const KEYS = [
     'panel-style', 'blur-radius', 'background-opacity', 'adaptive-text-color',
@@ -287,7 +291,8 @@ export class AppearanceModule extends BananaModule {
         this._timers.add('sample-confirm', SAMPLE_CONFIRM_DELAY, () => this._sample());
     }
 
-    _samplePoint() {
+    // Points on the window's header bar, just below the bar.
+    _samplePoints() {
         const window = this._watcher?.touchingWindow;
         const monitor = Main.layoutManager.primaryMonitor;
         if (!window || !monitor)
@@ -296,9 +301,10 @@ export class AppearanceModule extends BananaModule {
         if (!rect)
             return null;
         const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-        const below = monitor.y + Main.layoutManager.panelBox.height + SAMPLE_OFFSET * scale;
-        const y = Math.min(Math.max(below, rect.y + SAMPLE_OFFSET * scale), rect.y + rect.height - 1);
-        return [rect.x + rect.width / 2, y, window];
+        const barBottom = monitor.y + Main.layoutManager.panelBox.height;
+        const top = Math.max(rect.y, barBottom);
+        const y = Math.min(top + SAMPLE_OFFSET * scale, rect.y + rect.height - 1);
+        return {window, points: SAMPLE_XS.map(f => [rect.x + rect.width * f, y])};
     }
 
     async _sample() {
@@ -309,18 +315,25 @@ export class AppearanceModule extends BananaModule {
             this._timers.add('sample', SAMPLE_RETRY_DELAY, () => this._sample());
             return;
         }
-        const point = this._samplePoint();
-        if (!point)
+        const target = this._samplePoints();
+        if (!target)
             return;
-        const [x, y, window] = point;
+        const {window, points} = target;
         const sampler = this._sampler;
         this._lastSample = Date.now();
-        let color = null;
-        try {
-            color = await sampler.pick(x, y);
-        } catch (e) {
-            this.log.warn('cannot read the color under the bar', e);
+        const colors = [];
+        for (const [x, y] of points) {
+            try {
+                const c = await sampler.pick(x, y);
+                if (c)
+                    colors.push(c);
+            } catch (e) {
+                this.log.warn('cannot read the color under the bar', e);
+            }
+            if (sampler !== this._sampler)
+                return;
         }
+        const color = mostCommonColor(colors);
         // The module or the tint may have been turned off meanwhile.
         if (sampler !== this._sampler || !this._tintWanted())
             return;
@@ -335,4 +348,17 @@ export class AppearanceModule extends BananaModule {
         this._tint = color;
         this._apply();
     }
+}
+
+// The color that appears most often (a stray pixel of text or an icon loses
+// to the header bar's own color); ties go to the first one.
+function mostCommonColor(colors) {
+    if (!colors.length)
+        return null;
+    const counts = new Map();
+    for (const c of colors) {
+        const key = `${c.r},${c.g},${c.b}`;
+        counts.set(key, {color: c, n: (counts.get(key)?.n ?? 0) + 1});
+    }
+    return [...counts.values()].sort((a, b) => b.n - a.n)[0].color;
 }

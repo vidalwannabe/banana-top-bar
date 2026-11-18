@@ -231,36 +231,39 @@ function clockGroup(ctx) {
     return g;
 }
 
+// Settings whose features are not in this beta yet: shown, but greyed out,
+// so the window does not promise what the bar cannot do.
+function notYet(row) {
+    row.sensitive = false;
+    row.subtitle = _('Not available in this beta yet');
+    return row;
+}
+
 function indicatorsGroup(ctx) {
     const g = group(ctx, _('Indicators'), '', WIDGETS);
     g.add(switchRow(ctx, 'show-search-button', _('Search Button'),
         _('A button that opens the GNOME search')));
 
-    g.add(switchRow(ctx, 'split-system-indicators', _('Separate System Icons'),
-        _('Show battery, Wi-Fi, sound and Bluetooth as separate icons')));
-    const split = s => s.get_boolean('split-system-indicators');
+    g.add(notYet(switchRow(ctx, 'split-system-indicators', _('Separate System Icons'),
+        _('Show battery, Wi-Fi, sound and Bluetooth as separate icons'))));
     const dependent = [
-        ['show-battery', _('Battery'), '', split],
-        ['show-battery-percentage', _('Battery Percentage'), _('Show the charge next to the battery icon'),
-            s => split(s) && s.get_boolean('show-battery')],
-        ['show-wifi', _('Wi-Fi'), '', split],
-        ['show-sound', _('Sound'), '', split],
-        ['show-bluetooth', _('Bluetooth'), '', split],
+        ['show-battery', _('Battery'), ''],
+        ['show-battery-percentage', _('Battery Percentage'), ''],
+        ['show-wifi', _('Wi-Fi'), ''],
+        ['show-sound', _('Sound'), ''],
+        ['show-bluetooth', _('Bluetooth'), ''],
     ];
-    for (const [key, title, subtitle, predicate] of dependent) {
-        const row = switchRow(ctx, key, title, subtitle);
-        ctx.sensitiveWhen(row, ['split-system-indicators', 'show-battery'], predicate);
-        g.add(row);
-    }
+    for (const [key, title, subtitle] of dependent)
+        g.add(notYet(switchRow(ctx, key, title, subtitle)));
 
     g.add(switchRow(ctx, 'show-dnd-indicator', _('Do Not Disturb'),
         _('Show an icon while Do Not Disturb is on')));
-    g.add(switchRow(ctx, 'show-now-playing', _('Now Playing'),
-        _('Show what is playing in media apps')));
-    g.add(switchRow(ctx, 'show-privacy-indicators', _('Privacy Indicators'),
-        _('Show when the microphone, the camera or screen sharing is in use')));
-    g.add(switchRow(ctx, 'show-user-switcher', _('Fast User Switching'),
-        _('Show a menu to switch to another user')));
+    g.add(notYet(switchRow(ctx, 'show-now-playing', _('Now Playing'),
+        _('Show what is playing in media apps'))));
+    g.add(notYet(switchRow(ctx, 'show-privacy-indicators', _('Privacy Indicators'),
+        _('Show when the microphone, the camera or screen sharing is in use'))));
+    g.add(notYet(switchRow(ctx, 'show-user-switcher', _('Fast User Switching'),
+        _('Show a menu to switch to another user'))));
     return g;
 }
 
@@ -268,6 +271,6 @@ function controlCenterGroup(ctx) {
     const g = group(ctx, _('Quick Settings'), '', WIDGETS);
     const row = switchRow(ctx, 'control-center-style', _('Control Center Style'),
         _('Restyle the Quick Settings menu as a control center'));
-    g.add(row);
+    g.add(notYet(row));
     return g;
 }

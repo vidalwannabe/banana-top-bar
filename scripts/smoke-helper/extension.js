@@ -2,8 +2,12 @@
 // headless GNOME Shell (its own XDG dirs and D-Bus session) so a test script
 // can run JavaScript in it and read the result. It is never part of the
 // Banana Top Bar package and must never be installed in a real session.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const IFACE = `<node><interface name="org.banana.SmokeTest">
@@ -35,8 +39,9 @@ export default class SmokeHelper {
         let result;
         try {
             // eslint-disable-next-line no-new-func
-            const fn = new Function('Main', 'GLib', `return (async () => { ${code} })();`);
-            const value = await fn(Main, GLib);
+            const fn = new Function('Main', 'GLib', 'Gio', 'Meta', 'Shell', 'St', 'Clutter',
+                `return (async () => { ${code} })();`);
+            const value = await fn(Main, GLib, Gio, Meta, Shell, St, Clutter);
             result = value === undefined ? 'undefined' : JSON.stringify(value);
         } catch (e) {
             result = `ERROR ${e}\n${e?.stack ?? ''}`;

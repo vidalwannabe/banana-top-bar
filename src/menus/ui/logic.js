@@ -57,6 +57,21 @@ export function findHelpIndex(items) {
     return -1;
 }
 
+const WINDOW_LABELS = new Set([
+    'window', 'janela', 'fenster', 'fenetre', 'ventana', 'finestra', 'venster',
+    'fonster', 'vindu', 'vindue', 'okno', 'ikkuna', 'ablak', 'fereastra', 'pencere',
+    'окно', 'вікно', 'παραθυρο', '窗口', '視窗', 'ウインドウ', 'ウィンドウ', '창', 'חלון', 'نافذة',
+].map(normalize));
+
+// Index of the app's own Window menu in a list of top-level items, or -1.
+export function findWindowIndex(items) {
+    for (let i = (items ?? []).length - 1; i >= 0; i--) {
+        if (WINDOW_LABELS.has(cleanLabel(items[i].label)))
+            return i;
+    }
+    return -1;
+}
+
 const SPECIAL = {
     about: {
         ids: /(^|[.:/_-])about$/i,
