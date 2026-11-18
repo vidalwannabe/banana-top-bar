@@ -44,6 +44,8 @@ class BananaMenuItem extends PopupMenu.PopupBaseMenuItem {
             this._accel = new St.Label({
                 text: accel,
                 style_class: 'banana-menu-ui-accel',
+                // Dimmed like a secondary label, in light and dark themes.
+                opacity: 150,
                 x_align: Clutter.ActorAlign.END,
                 y_align: Clutter.ActorAlign.CENTER,
             });
@@ -67,6 +69,19 @@ class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
     }
 
     _subMenuOpenStateChanged(menu, open) {
+        if (!open) {
+            try {
+                this._bananaOnClose?.();
+            } catch (e) {
+                log.error('submenu close failed:', e);
+            }
+        }
+        // A first-level submenu keeps the stock behavior, so the top menu
+        // knows which submenu is open (keyboard navigation, closing).
+        if (!(this._parent instanceof PopupMenu.PopupSubMenu)) {
+            super._subMenuOpenStateChanged(menu, open);
+            return;
+        }
         if (open) {
             this.add_style_pseudo_class('open');
             this.add_style_pseudo_class('checked');
@@ -130,6 +145,7 @@ function renderOne(menu, source, item, hasToggles, depth) {
             sub.setOrnament(PopupMenu.Ornament.NONE);
         renderChildren(sub.menu, source, item, depth + 1);
         sub._bananaOnOpen = () => refreshOnOpen(sub.menu, source, item, depth + 1);
+        sub._bananaOnClose = () => source.aboutToHide?.(item);
         // A nested submenu closes with the submenu that holds it.
         if (menu instanceof PopupMenu.PopupSubMenu) {
             menu.connectObject('open-state-changed', (m, open) => {

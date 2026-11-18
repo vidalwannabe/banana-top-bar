@@ -3,6 +3,10 @@
 # enables it, disables it, enables it again, and prints the extension state and
 # every log line from the extension or from JS errors.
 # Usage: scripts/smoke-test.sh [seconds]   (needs ~600 MB of free memory)
+# BANANA_SMOKE_SCRIPT=file runs a bash snippet inside the test session after
+# the settings changes. It can call `ev 'js code'` (runs in the Shell through
+# the test-only helper extension in scripts/smoke-helper and prints the
+# JSON result) and launch apps on $WAYLAND_DISPLAY.
 # BANANA_SMOKE_SET="key value;key value" changes extension settings one by
 # one (a second apart) after the enable/disable cycle, e.g.
 #   BANANA_SMOKE_SET="autohide-mode 'always';autohide-mode 'never'" scripts/smoke-test.sh
@@ -17,12 +21,16 @@ EXT="$XDG_DATA_HOME/gnome-shell/extensions/$UUID"
 mkdir -p "$EXT" "$XDG_CONFIG_HOME"
 (cd "$ROOT" && tar --exclude=.git --exclude=.work -cf - .) | tar -xf - -C "$EXT"
 glib-compile-schemas "$EXT/schemas"
+HELPER="$XDG_DATA_HOME/gnome-shell/extensions/smoke-helper@banana-top-bar"
+mkdir -p "$HELPER" && cp "$ROOT"/scripts/smoke-helper/* "$HELPER/"
+export BANANA_SMOKE_TEST=1 EXT
 
 dbus-run-session -- bash -c '
     gsettings set org.gnome.shell disable-user-extensions false
-    gsettings set org.gnome.shell enabled-extensions "[\"'"$UUID"'\"]"
+    gsettings set org.gnome.shell enabled-extensions "[\"'"$UUID"'\", \"smoke-helper@banana-top-bar\"]"
+    WD=banana-smoke-$$
     gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080 \
-        --wayland-display banana-smoke-$$ > "'"$TMP"'/shell.log" 2>&1 &
+        --wayland-display "$WD" > "'"$TMP"'/shell.log" 2>&1 &
     pid=$!
     call() { gdbus call --session --dest org.gnome.Shell.Extensions \
         --object-path /org/gnome/Shell/Extensions \
@@ -44,6 +52,12 @@ dbus-run-session -- bash -c '
         eval "gsettings --schemadir \"'"$EXT"'/schemas\" set org.gnome.shell.extensions.banana-top-bar $kv"
         sleep 1; echo "after set $kv: $(state)"
     done
+    ev() { gdbus call --session --dest org.banana.SmokeTest --object-path /org/banana/SmokeTest \
+        --method org.banana.SmokeTest.Eval "$1" 2>&1 | sed -e "s/^(.//" -e "s/.,)\$//"; }
+    if [ -n "${BANANA_SMOKE_SCRIPT:-}" ]; then
+        export WAYLAND_DISPLAY="$WD" GDK_BACKEND=wayland
+        . "$BANANA_SMOKE_SCRIPT"
+    fi
     sleep '"$SECS"'
     echo "at the end:    $(state)"
     kill $pid; wait $pid 2>/dev/null

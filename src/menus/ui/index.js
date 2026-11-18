@@ -1,9 +1,187 @@
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
+import Shell from 'gi://Shell';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {BananaModule} from '../../shared/module.js';
+import {MenuBackend} from '../backend/index.js';
+import {FakeMenuSource} from './fakeSource.js';
+import {MenuBar} from './menubar.js';
+import {Timers} from './timers.js';
+
+// The global menu bar (key enable-global-menu): the focused app's name and
+// menus in the left box, after the system menu. See menubar.js for the bar
+// itself and ../backend/ for where the menus come from.
+//
+// BANANA_FAKE_MENUS=1 in GNOME Shell's environment gives every window a fake
+// File/Edit/View/Help menu, to try the bar without an app that exports one.
+
+const SOURCE_CHANGED_DELAY_MS = 150;
+// While a menu of the bar is open, state changes wait this long and retry, so
+// the menu the user is reading does not vanish under the pointer.
+const BUSY_RETRY_MS = 300;
+const SETTINGS = [
+    'show-app-name-bold', 'show-window-menu', 'show-help-search',
+    'show-desktop-menu', 'collapse-menus-on-overflow',
+];
 
 export class GlobalMenuModule extends BananaModule {
-    enable() {}
+    enable() {
+        this._timers = new Timers();
+        this._backend = new MenuBackend();
+        this._backend.enable();
+        this._fake = GLib.getenv('BANANA_FAKE_MENUS') === '1' ? new FakeMenuSource() : null;
+        this._source = null;
+        this._sourceId = 0;
+        this._bars = new Set();
+        this._state = {app: null, window: null, source: null, root: []};
+
+        this._primary = this._makeBar(Main.panel.menuManager, Main.panel);
+        Main.panel._leftBox.insert_child_at_index(this._primary.actor, this._insertIndex());
+
+        this.connections.connect(this.services.focus, 'changed', () => this._refresh());
+        this.connections.connect(this._backend, 'menu-changed', (_b, window) => {
+            if (this._concerns(window))
+                this._refresh();
+        });
+        for (const key of SETTINGS)
+            this.onSetting(key, () => this._push(true));
+
+        this._keys = [];
+        this._bind('menubar-shortcut', () => this._activeBar()?.openFirst());
+        this._bind('focus-menubar-shortcut', () => this._activeBar()?.focusFirst());
+        this._bind('search-menus-shortcut', () => this._activeBar()?.openSearch());
+
+        this.services.panelExtras.register('menubar', {
+            box: 'left',
+            order: 10,
+            create: (_monitor, {menuManager, bar} = {}) => {
+                const mb = this._makeBar(menuManager, bar);
+                mb.setState(this._state);
+                return mb.actor;
+            },
+        });
+
+        this._refresh();
+    }
 
     disable() {
+        this.services.panelExtras.unregister('menubar');
+        for (const key of this._keys)
+            Main.wm.removeKeybinding(key);
+        this._keys = [];
         super.disable();
+        this._timers.clear();
+        this._setSource(null);
+        for (const bar of [...this._bars])
+            bar.destroy();
+        this._bars.clear();
+        this._primary = null;
+        this._backend.disable();
+        this._backend = null;
+        this._fake?.destroy();
+        this._fake = null;
+        this._timers = null;
+    }
+
+    // Right after the system menu, or where Activities is when there is none.
+    _insertIndex() {
+        const box = Main.panel._leftBox;
+        const anchor = Main.panel.statusArea['banana-system-menu']?.container ??
+            Main.panel.statusArea.activities?.container;
+        const index = anchor ? box.get_children().indexOf(anchor) : -1;
+        return index >= 0 ? index + 1 : 0;
+    }
+
+    _makeBar(manager, panel) {
+        const bar = new MenuBar({settings: this.settings, manager, panel, timers: this._timers});
+        this._bars.add(bar);
+        bar.actor.connect('destroy', () => this._bars.delete(bar));
+        return bar;
+    }
+
+    // The bar on the monitor with the focused window (keyboard shortcuts).
+    _activeBar() {
+        return this._primary;
+    }
+
+    _bind(key, handler) {
+        if (!this.settings.settings_schema.has_key(key))
+            return;
+        Main.wm.addKeybinding(key, this.settings, Meta.KeyBindingFlags.NONE,
+            Shell.ActionMode.NORMAL | Shell.ActionMode.OVERVIEW, () => {
+                try {
+                    handler();
+                } catch (e) {
+                    this.log.error(`${key} failed:`, e);
+                }
+            });
+        this._keys.push(key);
+    }
+
+    // Whether a change of `window`'s menu matters for the focused window
+    // (itself, or the window it is a dialog of).
+    _concerns(window) {
+        let w = this.services.focus.window;
+        for (let depth = 0; w && depth < 5; depth++) {
+            if (w === window)
+                return true;
+            w = w.get_transient_for?.() ?? null;
+        }
+        return false;
+    }
+
+    _refresh() {
+        const window = this.services.focus.window;
+        let source = null;
+        try {
+            source = window ? (this._fake ?? this._backend.getMenuForWindow(window)) : null;
+        } catch (e) {
+            this.log.error('looking up the window menu failed:', e);
+        }
+        this._setSource(source);
+        this._push(false);
+    }
+
+    _setSource(source) {
+        if (source === this._source)
+            return;
+        if (this._source && this._sourceId) {
+            try {
+                this._source.disconnect(this._sourceId);
+            } catch {}
+        }
+        this._source = source;
+        this._sourceId = source
+            ? source.connect('changed', () =>
+                this._timers.debounce('source-changed', SOURCE_CHANGED_DELAY_MS, () => this._push(false)))
+            : 0;
+    }
+
+    _push(force) {
+        if (!this._primary)
+            return;
+        if ([...this._bars].some(b => b.isMenuOpen())) {
+            this._timers.debounce('busy-retry', BUSY_RETRY_MS, () => this._push(force));
+            return;
+        }
+        const window = this.services.focus.window;
+        if (!window && !this.settings.get_boolean('show-desktop-menu')) {
+            for (const bar of this._bars)
+                bar.actor.hide();
+            return;
+        }
+        let root = [];
+        try {
+            root = this._source?.getRoot() ?? [];
+        } catch (e) {
+            this.log.error('reading the app menu failed:', e);
+        }
+        this._state = {app: this.services.focus.app, window, source: this._source, root};
+        for (const bar of this._bars) {
+            bar.actor.show();
+            if (force)
+                bar._signature = null;
+            bar.setState(this._state);
+        }
     }
 }
