@@ -55,6 +55,12 @@ export class AutohideModule extends BananaModule {
         this.connections.connect(this._layout, 'monitors-changed', () => this._onMonitorsChanged());
         this.connections.connect(global.stage, 'notify::key-focus', () => this._onKeyFocus());
         this.connections.connect(this.services.focus, 'changed', () => this._queueSync());
+        // On shutdown the Shell destroys the bar while we are still enabled.
+        this.connections.connect(Main.panel, 'destroy', () => {
+            this._panelGone = true;
+            this._timers?.clear();
+            this._stopWatch();
+        });
 
         this._syncMode();
     }
@@ -139,8 +145,10 @@ export class AutohideModule extends BananaModule {
             this._strip.destroy();
             this._strip = null;
         }
-        Main.panel.remove_transition('translation-y');
-        Main.panel.translation_y = 0;
+        if (!this._panelGone) {
+            Main.panel.remove_transition('translation-y');
+            Main.panel.translation_y = 0;
+        }
         this._hidden = false;
         this._revealed = false;
         if (this._saved) {
@@ -182,7 +190,7 @@ export class AutohideModule extends BananaModule {
     // ---- deciding --------------------------------------------------------
 
     _queueSync() {
-        if (this._mode !== 'never')
+        if (this._mode !== 'never' && !this._panelGone)
             this._timers.idle('sync', () => this._sync());
     }
 
@@ -226,7 +234,7 @@ export class AutohideModule extends BananaModule {
     }
 
     _sync(animate = true) {
-        if (this._mode === 'never')
+        if (this._mode === 'never' || this._panelGone)
             return;
         if (this._mustShow()) {
             // A menu opened from the keyboard must be placed against the

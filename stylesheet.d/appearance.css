@@ -4,11 +4,17 @@
   transition-duration: 200ms;
 }
 
+/* No box-shadow either: themes and extensions (Shell Color Manager draws the
+   bar's bottom line as a box-shadow) would otherwise paint it under the whole
+   see-through bar. */
 #panel.banana-top-bar.banana-appearance-clear {
   background-color: transparent;
+  box-shadow: none;
 }
 
-/* Light text and icons (dark wallpaper or dark tint). */
+/* Light text and icons (dark wallpaper or dark tint). Hover and pressed
+   states clear the theme's own button background (Shell Color Manager paints
+   a fixed dark one) and use a highlight that matches the text color. */
 #panel.banana-top-bar.banana-appearance-text-light .panel-button {
   color: #ffffff;
 }
@@ -16,12 +22,14 @@
 #panel.banana-top-bar.banana-appearance-text-light .panel-button:hover,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button.clock-display:focus .clock,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button.clock-display:hover .clock {
+  background-color: transparent;
   box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.17);
 }
 #panel.banana-top-bar.banana-appearance-text-light .panel-button:active,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button:checked,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button.clock-display:active .clock,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button.clock-display:checked .clock {
+  background-color: transparent;
   box-shadow: inset 0 0 0 100px rgba(255, 255, 255, 0.28);
 }
 #panel.banana-top-bar.banana-appearance-text-light .panel-button#panelActivities .workspace-dot {
@@ -36,12 +44,14 @@
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button:hover,
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button.clock-display:focus .clock,
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button.clock-display:hover .clock {
+  background-color: transparent;
   box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.17);
 }
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button:active,
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button:checked,
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button.clock-display:active .clock,
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button.clock-display:checked .clock {
+  background-color: transparent;
   box-shadow: inset 0 0 0 100px rgba(34, 34, 38, 0.28);
 }
 #panel.banana-top-bar.banana-appearance-text-dark .panel-button#panelActivities .workspace-dot {

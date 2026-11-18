@@ -7,6 +7,11 @@
 # the settings changes. It can call `ev 'js code'` (runs in the Shell through
 # the test-only helper extension in scripts/smoke-helper and prints the
 # JSON result) and launch apps on $WAYLAND_DISPLAY.
+# BANANA_SMOKE_EXTRA="uuid uuid" also enables these extensions, copied from
+# ~/.local/share/gnome-shell/extensions (or /usr/share/gnome-shell/extensions).
+# BANANA_SMOKE_DCONF=file loads a `dconf dump /` style file before start.
+# Inside BANANA_SMOKE_SCRIPT, `shot file.png` saves a screenshot.
+# BANANA_SMOKE_X11=1 starts the Shell with Xwayland (for X11 apps).
 # BANANA_SMOKE_SET="key value;key value" changes extension settings one by
 # one (a second apart) after the enable/disable cycle, e.g.
 #   BANANA_SMOKE_SET="autohide-mode 'always';autohide-mode 'never'" scripts/smoke-test.sh
@@ -24,12 +29,26 @@ glib-compile-schemas "$EXT/schemas"
 HELPER="$XDG_DATA_HOME/gnome-shell/extensions/smoke-helper@banana-top-bar"
 mkdir -p "$HELPER" && cp "$ROOT"/scripts/smoke-helper/* "$HELPER/"
 export BANANA_SMOKE_TEST=1 EXT
+EXTRA_LIST=""
+for extra in ${BANANA_SMOKE_EXTRA:-}; do
+    src="$HOME/.local/share/gnome-shell/extensions/$extra"
+    [ -d "$src" ] || src="/usr/share/gnome-shell/extensions/$extra"
+    [ -d "$src" ] || { echo "extra extension $extra not found"; continue; }
+    if [[ "$src" == "$HOME"* ]]; then
+        mkdir -p "$XDG_DATA_HOME/gnome-shell/extensions/$extra"
+        (cd "$src" && tar --exclude=.git -cf - .) | tar -xf - -C "$XDG_DATA_HOME/gnome-shell/extensions/$extra"
+    fi
+    EXTRA_LIST="$EXTRA_LIST, \"$extra\""
+done
+export EXTRA_LIST
 
 dbus-run-session -- bash -c '
+    [ -n "${BANANA_SMOKE_DCONF:-}" ] && dconf load / < "$BANANA_SMOKE_DCONF"
     gsettings set org.gnome.shell disable-user-extensions false
-    gsettings set org.gnome.shell enabled-extensions "[\"'"$UUID"'\", \"smoke-helper@banana-top-bar\"]"
+    gsettings set org.gnome.shell enabled-extensions "[\"'"$UUID"'\", \"smoke-helper@banana-top-bar\"$EXTRA_LIST]"
     WD=banana-smoke-$$
-    gnome-shell --headless --wayland --no-x11 --virtual-monitor 1920x1080 \
+    X11FLAG=--no-x11; [ "${BANANA_SMOKE_X11:-}" = 1 ] && X11FLAG=
+    gnome-shell --headless --wayland $X11FLAG --virtual-monitor 1920x1080 \
         --wayland-display "$WD" > "'"$TMP"'/shell.log" 2>&1 &
     pid=$!
     call() { gdbus call --session --dest org.gnome.Shell.Extensions \
@@ -52,6 +71,7 @@ dbus-run-session -- bash -c '
         eval "gsettings --schemadir \"'"$EXT"'/schemas\" set org.gnome.shell.extensions.banana-top-bar $kv"
         sleep 1; echo "after set $kv: $(state)"
     done
+    shot() { ev "const f = Gio.File.new_for_path(\"$1\"); const s = f.replace(null, false, 0, null); const sh = new Shell.Screenshot(); await new Promise((ok, ko) => sh.screenshot(false, s, (o, r) => { try { o.screenshot_finish(r); ok(); } catch (e) { ko(e); } })); s.close(null); return \"saved\";"; }
     ev() { gdbus call --session --dest org.banana.SmokeTest --object-path /org/banana/SmokeTest \
         --method org.banana.SmokeTest.Eval "$1" 2>&1 | sed -e "s/^(.//" -e "s/.,)\$//"; }
     if [ -n "${BANANA_SMOKE_SCRIPT:-}" ]; then

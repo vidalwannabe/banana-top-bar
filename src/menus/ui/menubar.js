@@ -22,7 +22,7 @@ import {
     goMenuActions, windowMenuActions,
 } from './actions.js';
 import {
-    collectEntries, findHelpIndex, fitCount, mnemonicOf, pickMnemonic,
+    collectEntries, findHelpIndex, findWindowIndex, fitCount, mnemonicOf, pickMnemonic,
     stripMnemonic, topLevelItems,
 } from './logic.js';
 import {BananaMenuItem, fillActions, fillPopupMenu, fillTopMenu} from './render.js';
@@ -255,12 +255,16 @@ export class MenuBar {
         const tops = desktop ? [] : topLevelItems(state.root);
         const helpIndex = findHelpIndex(tops);
         const helpItem = helpIndex >= 0 ? tops[helpIndex] : null;
+        // The app's own Window menu gets the built-in window actions too,
+        // instead of a second Window menu.
+        const windowIndex = findWindowIndex(tops);
+        const windowItem = windowIndex >= 0 && windowIndex !== helpIndex ? tops[windowIndex] : null;
         if (desktop) {
             const go = this._add(new BarButton(_('Go')));
             go.bananaFill = menu => fillActions(menu, goMenuActions());
         }
         tops.forEach((item, index) => {
-            if (index === helpIndex)
+            if (index === helpIndex || index === windowIndex)
                 return;
             const button = this._add(new BarButton(stripMnemonic(item.label), {mnemonic: mnemonicOf(item.label)}));
             button.bananaFill = menu => this._fillSourceMenu(menu, item.id);
@@ -269,10 +273,12 @@ export class MenuBar {
         });
 
         // 3. Window.
-        if (this._settings.get_boolean('show-window-menu')) {
-            const win = this._add(new BarButton(_('Window')));
-            win.bananaFill = menu => fillActions(menu,
-                this._state.window ? windowMenuActions(this._state) : desktopWindowActions());
+        if (windowItem || this._settings.get_boolean('show-window-menu')) {
+            const win = this._add(new BarButton(windowItem ? stripMnemonic(windowItem.label) : _('Window'),
+                {mnemonic: windowItem ? mnemonicOf(windowItem.label) : 'w'}));
+            win.bananaFill = menu => this._fillWindowMenu(menu, windowItem?.id ?? null);
+            if (windowItem)
+                win.bananaClosed = () => this._closed(windowItem.id);
         }
 
         // 4. Help: the app's Help menu with the search on top, or the search
@@ -346,6 +352,24 @@ export class MenuBar {
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         }
         fillActions(menu, appMenuActions(state));
+    }
+
+    // The built-in window actions, then the app's own Window menu if it has
+    // one.
+    _fillWindowMenu(menu, appWindowId) {
+        if (this._settings.get_boolean('show-window-menu') || !appWindowId) {
+            fillActions(menu, this._state.window
+                ? windowMenuActions(this._state, {windowList: !appWindowId})
+                : desktopWindowActions());
+        }
+        const own = appWindowId ? this._itemById(appWindowId) : null;
+        if (own && this._state.source) {
+            if (!menu.isEmpty())
+                menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+            const section = new PopupMenu.PopupMenuSection();
+            menu.addMenuItem(section);
+            fillTopMenu(section, this._state.source, own);
+        }
     }
 
     _fillHelpMenu(menu, withSearch, helpId) {

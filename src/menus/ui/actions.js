@@ -196,7 +196,9 @@ export function appMenuActions(state) {
 }
 
 // The Window menu for the focused window.
-export function windowMenuActions(state) {
+// windowList: false leaves out the list of the app's windows (when the app's
+// own Window menu, shown below, lists them already).
+export function windowMenuActions(state, {windowList = true} = {}) {
     const {app, window} = state;
     if (!isAlive(window))
         return [];
@@ -228,7 +230,7 @@ export function windowMenuActions(state) {
     const windows = app ? appWindows(app) : [window];
     actions.push({label: _('Bring All to Front'),
         run: () => raiseAll(windows.filter(isAlive), window), ornament: Ornament.NONE});
-    if (windows.length) {
+    if (windowList && windows.length) {
         actions.push(SEPARATOR);
         for (const w of windows) {
             actions.push({
