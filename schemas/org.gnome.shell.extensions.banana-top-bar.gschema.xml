@@ -35,8 +35,6 @@
     <key name="adaptive-text-color" type="b"><default>true</default><summary>Light or dark text depending on the wallpaper brightness</summary></key>
     <key name="opaque-when-window-touches" type="b"><default>true</default><summary>Opaque bar while a window is maximized</summary></key>
     <key name="tint-with-app" type="b"><default>true</default><summary>Tint the opaque bar with the maximized window's header bar color</summary></key>
-    <key name="follow-high-contrast" type="b"><default>true</default><summary>Follow GNOME's high contrast setting</summary></key>
-    <key name="reduce-transparency" type="b"><default>false</default><summary>Never draw the bar transparent</summary></key>
     <key name="panel-height" type="i"><range min="0" max="64"/><default>0</default><summary>Bar height in pixels; 0 keeps the theme's height</summary></key>
     <key name="font-family" type="s"><default>''</default><summary>Font for the bar; empty keeps the system font</summary></key>
 

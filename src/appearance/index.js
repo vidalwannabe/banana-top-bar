@@ -37,8 +37,7 @@ const SAMPLE_XS = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 const KEYS = [
     'panel-style', 'blur-radius', 'background-opacity', 'adaptive-text-color',
-    'opaque-when-window-touches', 'tint-with-app', 'follow-high-contrast',
-    'reduce-transparency', 'panel-height', 'font-family',
+    'opaque-when-window-touches', 'tint-with-app', 'panel-height', 'font-family',
 ];
 
 // Background, blur, adaptive text color, opaque-when-touched, tint,
@@ -150,10 +149,9 @@ export class AppearanceModule extends BananaModule {
         this._apply(animate);
     }
 
+    // GNOME's high contrast setting always wins: a plain opaque bar.
     _forcedOpaque() {
-        if (this._get('reduce-transparency', 'b', false))
-            return true;
-        return this._get('follow-high-contrast', 'b', true) && St.Settings.get().high_contrast;
+        return St.Settings.get().high_contrast;
     }
 
     _startWallpaper() {
