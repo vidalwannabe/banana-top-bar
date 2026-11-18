@@ -109,6 +109,21 @@ export class StockStash {
         this._put(entry);
     }
 
+    // Takes out again any stashed actor that someone put back meanwhile
+    // (for example the Panel after a session mode update).
+    recheck() {
+        for (const entry of [...this._entries]) {
+            let parent = null;
+            try {
+                parent = entry.actor.get_parent();
+            } catch {}
+            if (!parent)
+                continue;
+            this._entries.splice(this._entries.indexOf(entry), 1);
+            this.detach(entry.actor);
+        }
+    }
+
     // Puts everything back, last detached first, so saved siblings exist.
     restoreAll() {
         while (this._entries.length > 0)
@@ -184,6 +199,37 @@ export class Widget {
         GLib.Source.set_name_by_id(id, `[banana-top-bar] ${this.constructor.name}`);
         this._sources.add(id);
         return id;
+    }
+
+    // Idle callback tracked for disable(); runs once.
+    idle(callback) {
+        const id = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._sources.delete(id);
+            try {
+                callback();
+            } catch (e) {
+                this.log.error(e);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+        GLib.Source.set_name_by_id(id, `[banana-top-bar] ${this.constructor.name} idle`);
+        this._sources.add(id);
+        return id;
+    }
+
+    // Calls `callback` once after each session mode update (lock, unlock),
+    // after the Panel's own handler: Panel._updatePanel puts the stock
+    // items back in their boxes and shows them again.
+    onSessionUpdated(callback) {
+        let pending = 0;
+        this.connections.connect(Main.sessionMode, 'updated', () => {
+            if (pending)
+                return;
+            pending = this.idle(() => {
+                pending = 0;
+                callback();
+            });
+        });
     }
 
     removeTimeout(id) {

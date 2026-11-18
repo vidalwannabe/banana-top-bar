@@ -68,6 +68,17 @@ export class ClockWidget extends Widget {
             this.connections.connect(this._dateMenu._clock, 'notify::timezone', () => this._restart());
         }
 
+        // A session mode update (lock/unlock) makes the Panel put the date
+        // menu back in the center box; move it again afterwards.
+        this.onSessionUpdated(() => {
+            if (this._moved && this._dateMenu.container.get_parent() !== Main.panel._rightBox) {
+                this._moved = false;
+                this._origParent = null;
+            }
+            this._syncPosition();
+            this._syncOwner();
+        });
+
         this._syncOwner();
         this._restart();
         this._syncPosition();
