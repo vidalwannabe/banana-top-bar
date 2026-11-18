@@ -24,6 +24,10 @@ const log = makeLogger('menu-backend');
 //
 // `params.connection` (optional): the Gio.DBusConnection; the session bus by
 // default. Bad names or paths leave the source empty instead of throwing.
+//
+// getRoot() returns new MenuItem objects after each 'changed'; across a
+// 'changed', keep only item ids, not the objects. aboutToShow() updates the
+// `children` of the item it gets in place.
 export class DBusMenuSource extends MenuSource {
     constructor(busName, objectPath, params = {}) {
         super();
@@ -39,6 +43,12 @@ export class DBusMenuSource extends MenuSource {
         this._icons = new Map(); // DBusMenu id -> [key, Gio.Icon]
         this._rebuilder = new Debouncer(DEBOUNCE_MS, () => this._rebuild(true));
         this._pendingLayouts = new Set();
+        // Ordering of GetLayout replies: request sequence numbers and the
+        // menu revision, so an older reply never overwrites a newer one.
+        this._layoutSeq = 0;
+        this._mergedSeq = new Map(); // parent id -> seq of the last merged reply
+        this._maxMergedSeq = 0;
+        this._revision = 0;
         this._layoutFetcher = new Debouncer(DEBOUNCE_MS, () => this._fetchPendingLayouts());
         this._subscription = 0;
 
@@ -64,13 +74,21 @@ export class DBusMenuSource extends MenuSource {
     }
 
     activate(item) {
+        this._sendEvent(item, 'clicked');
+    }
+
+    // Optional hook (not yet in model.js): the submenu of `item` closed.
+    aboutToHide(item) {
+        this._sendEvent(item, 'closed');
+    }
+
+    _sendEvent(item, type) {
         const id = this._dbusId(item);
-        if (id === null)
+        if (id === null || this._destroyed)
             return;
-        const time = this._timestamp();
         this._call('Event', new GLib.Variant('(isvu)',
-            [id, 'clicked', new GLib.Variant('i', 0), time]), null)
-            .catch(e => this._logCallError('Event', e));
+            [id, type, new GLib.Variant('i', 0), this._timestamp()]), null)
+            .catch(e => this._logCallError(`Event ${type}`, e));
     }
 
     async aboutToShow(item) {
@@ -86,6 +104,8 @@ export class DBusMenuSource extends MenuSource {
             if (this._destroyed)
                 return false;
         }
+        // Some apps (Qt, Electron) fill their menus on 'opened' instead.
+        this._sendEvent(item, 'opened');
         const node = this._nodes.get(id);
         const empty = !node || node.children.length === 0;
         if (!needUpdate && !(empty && item.type === 'submenu'))
@@ -181,10 +201,24 @@ export class DBusMenuSource extends MenuSource {
     // MenuItem whose children aboutToShow() hands to the UI itself; changes
     // inside it alone do not emit 'changed'.
     async _fetchLayout(parent, quietItemId = null) {
+        const seq = ++this._layoutSeq;
         const reply = await this._call('GetLayout',
             new GLib.Variant('(iias)', [parent, -1, []]), '(u(ia{sv}av))');
         if (this._destroyed)
             return;
+        const revision = reply.get_child_value(0).get_uint32();
+        if (revision < this._revision ||
+            seq < (this._mergedSeq.get(parent) ?? 0) || seq < (this._mergedSeq.get(0) ?? 0))
+            return; // a newer reply already covers this subtree
+        if (parent === 0 && seq < this._maxMergedSeq) {
+            // A newer subtree reply arrived first; ask again for everything.
+            this._pendingLayouts.add(0);
+            this._layoutFetcher.schedule();
+            return;
+        }
+        this._revision = revision;
+        this._mergedSeq.set(parent, seq);
+        this._maxMergedSeq = Math.max(this._maxMergedSeq, seq);
         try {
             this._mergeLayout(parent, reply.get_child_value(1));
         } catch (e) {

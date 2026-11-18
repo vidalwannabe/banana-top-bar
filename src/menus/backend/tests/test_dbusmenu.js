@@ -64,8 +64,19 @@ class FakeMenu {
         return [id, this._props(node.props), children];
     }
 
-    GetLayout(parent, depth, _names) {
+    _getLayout(parent, depth) {
         return [this.revision, this._layout(parent, depth < 0 ? 100 : depth)];
+    }
+
+    // Replies to the root later when `delayRoot` is set, with the layout as
+    // it was when the call arrived (a slow app).
+    GetLayoutAsync([parent, depth], invocation) {
+        const reply = new GLib.Variant('(u(ia{sv}av))', this._getLayout(parent, depth));
+        const delay = this.delayRoot && parent === 0 ? 300 : 0;
+        GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            invocation.return_value(reply);
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     Event(id, type, data, time) {
@@ -137,6 +148,9 @@ export const tests = {
             assertEqual(edit.children[0].enabled, false);
             assertEqual([edit.children[1].toggle, edit.children[1].toggled], ['checkbox', true]);
             assertEqual(await source.aboutToShow(source.getRoot()[0]), false, 'no update');
+            assert(app.events.some(e => e[0] === 2 && e[1] === 'opened'), 'opened event');
+            source.aboutToHide(edit);
+            await until(() => app.events.some(e => e[0] === 2 && e[1] === 'closed'), 2000, 'closed event');
             await sleep(150);
             assertEqual(changed, 0, 'aboutToShow alone emits no changed');
         } finally {
@@ -165,6 +179,25 @@ export const tests = {
             app.propertiesUpdated(5, {}, ['enabled']);
             await nextSignal(source, 'changed');
             assertEqual(source.getRoot()[0].children[0].enabled, true, 'removed property');
+        } finally {
+            source.destroy();
+            app.destroy();
+        }
+    },
+
+    async staleLayoutRepliesAreDropped() {
+        const app = new FakeMenu();
+        const source = new DBusMenuSource(app.name, PATH);
+        try {
+            await nextSignal(source, 'changed');
+            app.delayRoot = true;
+            app.layoutUpdated(0); // slow root fetch with the old File label
+            await sleep(100);
+            app.nodes[1].props.label = 'Newer';
+            app.layoutUpdated(1); // fast subtree fetch with the new label
+            await until(() => source.getRoot()[0]?.label === 'Newer', 2000, 'subtree update');
+            await sleep(500);
+            assertEqual(source.getRoot()[0].label, 'Newer', 'old root reply ignored');
         } finally {
             source.destroy();
             app.destroy();
