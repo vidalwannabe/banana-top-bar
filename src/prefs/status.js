@@ -16,7 +16,6 @@ export function statusPage(ctx) {
     p.add(new StatusItems(ctx).group);
     p.add(clockGroup(ctx));
     p.add(indicatorsGroup(ctx));
-    p.add(controlCenterGroup(ctx));
     return p;
 }
 
@@ -264,10 +263,3 @@ function indicatorsGroup(ctx) {
     return g;
 }
 
-function controlCenterGroup(ctx) {
-    const g = group(ctx, _('Quick Settings'), '', WIDGETS);
-    const row = switchRow(ctx, 'control-center-style', _('Control Center Style'),
-        _('Restyle the Quick Settings menu as a control center'));
-    g.add(row);
-    return g;
-}

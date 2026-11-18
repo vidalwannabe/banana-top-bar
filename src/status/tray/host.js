@@ -167,7 +167,15 @@ export class TrayHost {
         entry.button = button;
         const box = Main.panel._rightBox;
         const qs = Main.panel.statusArea.quickSettings?.container;
-        const index = qs && qs.get_parent() === box ? box.get_children().indexOf(qs) : 0;
+        // App icons go before our own widgets (and the split system icons),
+        // like the app icons sit left of the system ones on macOS.
+        const children = box.get_children();
+        const ours = Object.entries(Main.panel.statusArea)
+            .filter(([r]) => r.startsWith('banana-') && !r.startsWith('banana-tray-'))
+            .map(([, i]) => children.indexOf(i?.container))
+            .filter(i => i >= 0);
+        const qsIndex = qs && qs.get_parent() === box ? children.indexOf(qs) : children.length;
+        const index = ours.length ? Math.min(...ours) : qsIndex;
         Main.panel.addToStatusArea(role, button, index, 'right');
     }
 

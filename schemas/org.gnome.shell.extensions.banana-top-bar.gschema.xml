@@ -84,6 +84,5 @@
     <key name="show-now-playing" type="b"><default>true</default><summary>Show Now Playing</summary></key>
     <key name="show-privacy-indicators" type="b"><default>true</default><summary>Show microphone, camera and screen sharing indicators</summary></key>
     <key name="show-user-switcher" type="b"><default>false</default><summary>Show the fast user switching menu</summary></key>
-    <key name="control-center-style" type="b"><default>false</default><summary>Restyle Quick Settings as a control center</summary></key>
   </schema>
 </schemalist>

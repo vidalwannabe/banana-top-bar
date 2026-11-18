@@ -25,32 +25,26 @@
   spacing: 12px;
 }
 
-/* Privacy indicators, colored like macOS. */
-.banana-status-widgets-privacy-mic .system-status-icon {
+/* Privacy indicators, colored like macOS (more specific than the bar's
+   text color, so they keep their color). */
+#panel.banana-top-bar .panel-button .banana-status-widgets-privacy-mic StIcon.system-status-icon {
   color: #ff9f0a;
 }
-.banana-status-widgets-privacy-camera .system-status-icon {
+#panel.banana-top-bar .panel-button .banana-status-widgets-privacy-camera StIcon.system-status-icon {
   color: #30d158;
 }
-.banana-status-widgets-privacy-screen .system-status-icon {
+#panel.banana-top-bar .panel-button .banana-status-widgets-privacy-screen StIcon.system-status-icon {
   color: #bf5af2;
 }
 
-/* Control center look for Quick Settings: smaller corners, square-ish
-   module tiles instead of pills. */
-.banana-status-widgets-control-center .quick-settings {
-  border-radius: 22px;
-  padding: 14px;
+/* One spacing for every item on the right of the bar (ours, GNOME's and
+   other extensions'): the same side padding on each button and no extra
+   padding or margin around icons, so separate icons sit evenly apart. */
+#panel.banana-top-bar #panelRight .panel-button {
+  -natural-hpadding: 8px;
+  -minimum-hpadding: 6px;
 }
-.banana-status-widgets-control-center .quick-toggle,
-.banana-status-widgets-control-center .quick-toggle-has-menu,
-.banana-status-widgets-control-center .quick-toggle-menu-button {
-  border-radius: 14px;
-}
-.banana-status-widgets-control-center .quick-settings .icon-button,
-.banana-status-widgets-control-center .quick-settings .button {
-  border-radius: 12px;
-}
-.banana-status-widgets-control-center .quick-toggle-menu {
-  border-radius: 16px;
+#panel.banana-top-bar #panelRight .panel-button .system-status-icon {
+  padding: 0;
+  margin: 0;
 }

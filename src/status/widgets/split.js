@@ -6,7 +6,7 @@
 // charge, mute). It goes back to Quick Settings on disable or when its show-*
 // key turns off. The menu reuses GNOME's own toggles (Wi-Fi, Bluetooth) and
 // the mixer (volume), and ends with a shortcut to the matching Settings panel.
-import Clutter from 'gi://Clutter';
+import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -45,7 +45,8 @@ const SPECS = [
     {
         name: 'battery', key: 'show-battery', title: () => _('Battery'),
         indicator: qs => qs._system,
-        toggle: qs => findToggle(qs._system, 'PowerToggle'),
+        // GNOME 48 keeps the battery toggle inside the system item.
+        toggle: qs => qs._system?._systemItem?.powerToggle ?? null,
         powerMode: qs => findToggle(qs._powerProfiles, 'PowerProfilesToggle'),
         percentage: true,
         panel: 'gnome-power-panel.desktop', settingsLabel: () => _('Battery Settings…'),
@@ -59,6 +60,7 @@ const SplitButton = GObject.registerClass({
         super._init(0.5, spec.title(), false);
         addTooltip(this, () => spec.title());
         this.add_style_class_name(`${CSS_PREFIX}-split`);
+        this.add_style_class_name(`${CSS_PREFIX}-icon-button`);
         this.add_style_class_name(`${CSS_PREFIX}-${spec.name}`);
         this.box = new St.BoxLayout({style_class: 'panel-status-indicators-box'});
         this.add_child(this.box);
@@ -91,23 +93,10 @@ class SplitIcon {
         const spec = this._spec;
         this.button.box.add_child(this._indicator);
         // The button shows only while GNOME shows the indicator (no Wi-Fi
-        // device, no battery, Bluetooth off...).
+        // device, no battery, Bluetooth off...) and the user wants it.
         this._watch(this._indicator, 'notify::visible', () => this._syncVisible());
         this._syncVisible();
 
-        if (spec.percentage) {
-            this._percent = new St.Label({
-                y_align: Clutter.ActorAlign.CENTER,
-                style_class: `${CSS_PREFIX}-battery-percentage`,
-            });
-            this.button.box.add_child(this._percent);
-            const stockLabel = this._indicator._percentageLabel;
-            if (stockLabel) {
-                this._watch(stockLabel, 'notify::text', () => this._syncPercent());
-                this._watch(stockLabel, 'notify::visible', () => this._syncPercent());
-            }
-            this._syncPercent();
-        }
 
         this.button.menu.connect('open-state-changed', (_m, open) => {
             if (open)
@@ -122,22 +111,14 @@ class SplitIcon {
     }
 
     _syncVisible() {
-        this.button.visible = this._indicator.visible;
+        const wanted = getBoolean(this._widget.settings, this._spec.key, true);
+        this.button.visible = wanted && this._indicator.visible;
     }
 
-    // GNOME's own percentage label sits inside the indicator; ours shows
-    // only when the setting asks for it and GNOME's is hidden.
-    _syncPercent() {
-        const stock = this._indicator._percentageLabel;
-        const want = getBoolean(this._widget.settings, 'show-battery-percentage', false);
-        this._percent.text = stock?.text ?? '';
-        this._percent.visible = want && !stock?.visible && this._percent.text !== '';
+    refreshVisible() {
+        this._syncVisible();
     }
 
-    refreshPercent() {
-        if (this._percent)
-            this._syncPercent();
-    }
 
     _fillMenu() {
         const menu = this.button.menu;
@@ -316,7 +297,14 @@ export class SplitIndicatorsWidget extends Widget {
         this._ready = false;
         for (const spec of SPECS)
             this.onSetting(spec.key, () => this._sync());
-        this.onSetting('show-battery-percentage', () => this._icons.get('battery')?.refreshPercent());
+        // The battery percentage is GNOME's own label inside the battery
+        // icon; our setting and GNOME's (Settings › Power) stay the same.
+        this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
+        this.onSetting('show-battery-percentage', () => this._syncPercentage(true));
+        this.connections.connect(this._interface, 'changed::show-battery-percentage',
+            () => this._syncPercentage(false));
+        // Start from what GNOME shows now.
+        this._syncPercentage(false);
         this.whenQuickSettingsReady(qs => {
             this._qs = qs;
             this._ready = true;
@@ -346,12 +334,28 @@ export class SplitIndicatorsWidget extends Widget {
         this._qs = null;
     }
 
+    _syncPercentage(fromUs) {
+        if (!this.settings.settings_schema.has_key('show-battery-percentage'))
+            return;
+        const ours = this.settings.get_boolean('show-battery-percentage');
+        const gnome = this._interface.get_boolean('show-battery-percentage');
+        if (ours === gnome)
+            return;
+        if (fromUs)
+            this._interface.set_boolean('show-battery-percentage', ours);
+        else
+            this.settings.set_boolean('show-battery-percentage', gnome);
+    }
+
     _sync() {
         if (!this._ready)
             return;
         for (const spec of SPECS) {
-            const want = getBoolean(this.settings, spec.key, true) && !!spec.indicator(this._qs);
+            // A show-* key off hides the icon (it does not go back to Quick
+            // Settings): the icon exists whenever its indicator does.
+            const want = !!spec.indicator(this._qs);
             const have = this._icons.get(spec.name);
+            have?.refreshVisible();
             if (want && !have) {
                 try {
                     this._icons.set(spec.name, new SplitIcon(this, spec, this._qs));
