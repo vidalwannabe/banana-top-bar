@@ -1,0 +1,98 @@
+/* System menu: the banana button, its menu, About and Force Quit. */
+
+.banana-system-menu-button .banana-system-menu-icon {
+    icon-size: 16px;
+}
+
+.banana-system-menu-menu {
+    min-width: 15em;
+}
+
+.banana-system-menu-accel {
+    padding-left: 2em;
+    color: rgba(128, 128, 128, 0.9);
+    font-feature-settings: "tnum";
+}
+
+.banana-system-menu-recent-label {
+    max-width: 22em;
+}
+
+.banana-system-menu-recent-empty {
+    font-style: italic;
+}
+
+/* About This Computer */
+.banana-system-menu-about-dialog .modal-dialog-content-box {
+    padding: 24px 32px 12px;
+}
+
+.banana-system-menu-about-header {
+    spacing: 4px;
+    padding-bottom: 18px;
+}
+
+.banana-system-menu-about-icon {
+    icon-size: 96px;
+    padding-bottom: 8px;
+}
+
+.banana-system-menu-about-name {
+    font-size: 1.6em;
+    font-weight: bold;
+}
+
+.banana-system-menu-about-model {
+    color: rgba(128, 128, 128, 1);
+}
+
+.banana-system-menu-about-table {
+    spacing-rows: 6px;
+    spacing-columns: 12px;
+    max-width: 34em;
+}
+
+.banana-system-menu-about-key {
+    font-weight: bold;
+}
+
+/* Force Quit */
+.banana-system-menu-force-quit-dialog .message-dialog-content {
+    max-width: 28em;
+}
+
+.banana-system-menu-force-quit-scroll {
+    max-height: 18em;
+    min-width: 24em;
+    margin-top: 12px;
+    border-radius: 8px;
+    background-color: rgba(128, 128, 128, 0.12);
+}
+
+.banana-system-menu-force-quit-list {
+    padding: 4px;
+}
+
+.banana-system-menu-force-quit-row {
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+.banana-system-menu-force-quit-row:hover,
+.banana-system-menu-force-quit-row:focus {
+    background-color: rgba(128, 128, 128, 0.2);
+}
+
+.banana-system-menu-force-quit-row:checked {
+    background-color: -st-accent-color;
+    color: -st-accent-fg-color;
+}
+
+.banana-system-menu-force-quit-row-box {
+    spacing: 10px;
+}
+
+.banana-system-menu-force-quit-empty {
+    padding: 16px;
+    font-style: italic;
+}
