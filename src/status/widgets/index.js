@@ -3,6 +3,11 @@ import {getBoolean} from './util.js';
 import {ClockWidget} from './clock.js';
 import {SearchWidget} from './search.js';
 import {DndWidget} from './dnd.js';
+import {SplitIndicatorsWidget} from './split.js';
+import {NowPlayingWidget} from './nowPlaying.js';
+import {PrivacyWidget} from './privacy.js';
+import {UserSwitcherWidget} from './userSwitcher.js';
+import {ControlCenterWidget} from './controlCenter.js';
 
 // Each widget lives in its own file and is enabled while `active()` is true.
 // `keys` are the settings that can change `active()`; settings that only
@@ -14,6 +19,16 @@ const WIDGETS = [
         active: s => getBoolean(s, 'show-dnd-indicator', true)},
     {Class: SearchWidget, keys: ['show-search-button'],
         active: s => getBoolean(s, 'show-search-button', true)},
+    {Class: SplitIndicatorsWidget, keys: ['split-system-indicators'],
+        active: s => getBoolean(s, 'split-system-indicators', true)},
+    {Class: NowPlayingWidget, keys: ['show-now-playing'],
+        active: s => getBoolean(s, 'show-now-playing', true)},
+    {Class: PrivacyWidget, keys: ['show-privacy-indicators'],
+        active: s => getBoolean(s, 'show-privacy-indicators', true)},
+    {Class: UserSwitcherWidget, keys: ['show-user-switcher'],
+        active: s => getBoolean(s, 'show-user-switcher', false)},
+    {Class: ControlCenterWidget, keys: ['control-center-style'],
+        active: s => getBoolean(s, 'control-center-style', true)},
 ];
 
 export class StatusWidgetsModule extends BananaModule {
