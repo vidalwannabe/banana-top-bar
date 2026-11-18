@@ -1,0 +1,7 @@
+/* status-widgets: clock, search, split indicators, DND, now playing,
+   privacy, user switcher and the control center look of quick settings.
+   Every selector starts with .banana-status-widgets-. */
+
+.banana-status-widgets-clock-button {
+  padding: 0 8px;
+}
