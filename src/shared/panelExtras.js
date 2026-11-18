@@ -8,10 +8,16 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 //   services.panelExtras.register('menubar', {
 //       box: 'left',            // 'left' | 'center' | 'right'
 //       order: 10,              // lower comes first inside the box
-//       create: monitorIndex => actor,   // returns a new Clutter.Actor
+//       create: (monitorIndex, {menuManager, bar}) => actor,
 //   });
 //   services.panelExtras.unregister('menubar');
 //
+// create() returns a new Clutter.Actor. The second argument is optional to use:
+//   menuManager  the secondary bar's PopupMenu.PopupMenuManager. When create()
+//                returns a PanelMenu.Button, the displays module adds its menu
+//                itself; an actor holding several buttons (the menubar) calls
+//                menuManager.addMenu(button.menu) for each one.
+//   bar          the secondary bar (St.Widget).
 // The displays module destroys the actors it got from create() itself.
 // Signals: 'changed' whenever the set of factories changes.
 export class PanelExtras extends Signals.EventEmitter {

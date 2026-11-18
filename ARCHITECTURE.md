@@ -80,7 +80,7 @@ Dynamic values (opacity, tint color) go through inline `set_style()`.
 
 - `focus` — `FocusTracker`: `.window` (Meta.Window | null), `.app` (Shell.App | null),
   signal `'changed'`.
-- `panelExtras` — `PanelExtras`: register widget factories that the displays
+- `panelExtras` — `PanelExtras`: register widget factories (`create(monitorIndex, {menuManager, bar})`, see `panelExtras.js`) that the displays
   module instantiates on secondary-monitor bars. menu-ui registers `menubar`,
   system-menu registers `system-menu`, status-widgets registers `clock`.
 
