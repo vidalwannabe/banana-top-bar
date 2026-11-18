@@ -198,14 +198,15 @@
 
 /* One spacing for every item on the right of the bar (ours, GNOME's and
    other extensions'): the same side padding on each button and no extra
-   padding or margin around icons, so separate icons sit evenly apart. */
+   padding around icons, so separate icons sit evenly apart. */
 #panel.banana-top-bar #panelRight .panel-button {
-  -natural-hpadding: 8px;
-  -minimum-hpadding: 6px;
+  -natural-hpadding: 6px;
+  -minimum-hpadding: 4px;
 }
+/* Only the padding: GNOME already drops it for grouped icons and keeps
+   their 4 px margins, so Quick Settings' own group stays as GNOME draws it. */
 #panel.banana-top-bar #panelRight .panel-button .system-status-icon {
   padding: 0;
-  margin: 0;
 }
 
 /* ---- system-menu.css ---- */
