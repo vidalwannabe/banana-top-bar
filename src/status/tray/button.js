@@ -7,7 +7,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
-import {PANEL_ICON_SIZE, pixmapToIcon, scaleFactor} from './icon.js';
+import {PANEL_ICON_SIZE, choosePixmap, pixmapToIcon, scaleFactor} from './icon.js';
+import {fileIsMonochrome, pixmapIsMonochrome, setMonochrome} from './mono.js';
 
 const TOOLTIP_DELAY = 600; // ms
 
@@ -78,6 +79,23 @@ class BananaTrayButton extends PanelMenu.Button {
         }
     }
 
+    // One-color icons take the bar's text color (see mono.js). Files are
+    // read asynchronously; only the newest answer counts.
+    _syncMonochrome(gicon, pixmaps, size) {
+        const request = this._monoRequest = (this._monoRequest ?? 0) + 1;
+        let check;
+        if (gicon instanceof Gio.FileIcon && gicon.get_file().get_path())
+            check = fileIsMonochrome(gicon.get_file().get_path());
+        else if (gicon instanceof St.ImageContent)
+            check = Promise.resolve(pixmapIsMonochrome(choosePixmap(pixmaps, size)));
+        else
+            check = Promise.resolve(false);
+        check.then(mono => {
+            if (request === this._monoRequest && this._icon)
+                setMonochrome(this._icon, mono);
+        }).catch(() => {});
+    }
+
     _sync() {
         const p = this._item.props;
         const attention = p.status === 'NeedsAttention';
@@ -91,8 +109,10 @@ class BananaTrayButton extends PanelMenu.Button {
             pixmapToIcon(p.iconPixmap, size);
         if (!gicon && p.iconName)
             gicon = new Gio.ThemedIcon({name: p.iconName});
-        if (!gicon || !this._icon.gicon || !gicon.equal(this._icon.gicon))
+        if (!gicon || !this._icon.gicon || !gicon.equal(this._icon.gicon)) {
             this._icon.gicon = gicon;
+            this._syncMonochrome(gicon, attention ? p.attentionIconPixmap : p.iconPixmap, size);
+        }
 
         this.visible = p.status !== 'Passive';
         this.accessible_name = this.bananaTitle || '';
