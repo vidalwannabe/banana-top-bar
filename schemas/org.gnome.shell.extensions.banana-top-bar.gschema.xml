@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="banana-top-bar">
+  <enum id="org.gnome.shell.extensions.banana-top-bar.PanelStyle">
+    <value nick="transparent" value="0"/>
+    <value nick="translucent" value="1"/>
+    <value nick="opaque" value="2"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.banana-top-bar.AutohideMode">
+    <value nick="never" value="0"/>
+    <value nick="fullscreen" value="1"/>
+    <value nick="desktop" value="2"/>
+    <value nick="always" value="3"/>
+  </enum>
+  <enum id="org.gnome.shell.extensions.banana-top-bar.TrayHostMode">
+    <value nick="auto" value="0"/>
+    <value nick="own" value="1"/>
+    <value nick="off" value="2"/>
+  </enum>
+
+  <schema id="org.gnome.shell.extensions.banana-top-bar" path="/org/gnome/shell/extensions/banana-top-bar/">
+
+    <!-- Modules: each one can be turned off on its own. -->
+    <key name="enable-appearance" type="b"><default>true</default><summary>Adaptive bar appearance</summary></key>
+    <key name="enable-autohide" type="b"><default>true</default><summary>Auto-hide the bar</summary></key>
+    <key name="enable-multi-monitor" type="b"><default>true</default><summary>A bar on every monitor</summary></key>
+    <key name="enable-system-menu" type="b"><default>true</default><summary>System menu in place of Activities</summary></key>
+    <key name="enable-global-menu" type="b"><default>true</default><summary>Global app menus</summary></key>
+    <key name="enable-status-tray" type="b"><default>true</default><summary>Status icons from apps and their order</summary></key>
+    <key name="enable-status-widgets" type="b"><default>true</default><summary>Clock, search and status widgets</summary></key>
+
+    <!-- Appearance -->
+    <key name="panel-style" enum="org.gnome.shell.extensions.banana-top-bar.PanelStyle"><default>'translucent'</default><summary>Bar background: transparent, translucent with blur, or opaque</summary></key>
+    <key name="blur-radius" type="i"><range min="0" max="100"/><default>30</default><summary>Blur radius in translucent style</summary></key>
+    <key name="background-opacity" type="d"><range min="0" max="1"/><default>0.55</default><summary>Background opacity in translucent style</summary></key>
+    <key name="adaptive-text-color" type="b"><default>true</default><summary>Light or dark text depending on the wallpaper brightness</summary></key>
+    <key name="opaque-when-window-touches" type="b"><default>true</default><summary>Opaque bar while a window touches it or is maximized</summary></key>
+    <key name="tint-with-app" type="b"><default>false</default><summary>Tint the opaque bar with the color under it (the focused app's header bar)</summary></key>
+    <key name="follow-high-contrast" type="b"><default>true</default><summary>Follow GNOME's high contrast setting</summary></key>
+    <key name="reduce-transparency" type="b"><default>false</default><summary>Never draw the bar transparent</summary></key>
+    <key name="panel-height" type="i"><range min="0" max="64"/><default>0</default><summary>Bar height in pixels; 0 keeps the theme's height</summary></key>
+    <key name="font-family" type="s"><default>''</default><summary>Font for the bar; empty keeps the system font</summary></key>
+
+    <!-- Auto-hide -->
+    <key name="autohide-mode" enum="org.gnome.shell.extensions.banana-top-bar.AutohideMode"><default>'fullscreen'</default><summary>When the bar hides: never, in full screen, on the desktop or always</summary></key>
+    <key name="reveal-delay" type="i"><range min="0" max="2000"/><default>150</default><summary>Milliseconds the pointer stays at the top edge before the bar appears</summary></key>
+    <key name="hide-delay" type="i"><range min="0" max="5000"/><default>500</default><summary>Milliseconds before the bar hides again</summary></key>
+
+    <!-- Monitors -->
+    <key name="bar-on-all-monitors" type="b"><default>true</default><summary>Show a bar on every monitor</summary></key>
+    <key name="dim-inactive-monitor" type="b"><default>true</default><summary>Dim the bar on monitors without the focused window</summary></key>
+
+    <!-- System menu -->
+    <key name="system-menu-icon" type="s"><default>''</default><summary>Path to the system menu icon; empty uses the banana</summary></key>
+    <key name="show-recent-items" type="b"><default>true</default><summary>Show Recent Items in the system menu</summary></key>
+    <key name="recent-items-count" type="i"><range min="1" max="30"/><default>10</default><summary>Number of recent items</summary></key>
+    <key name="force-quit-shortcut" type="as"><default>['&lt;Control&gt;&lt;Alt&gt;Escape']</default><summary>Open the Force Quit dialog</summary></key>
+
+    <!-- Global menu -->
+    <key name="show-app-name-bold" type="b"><default>true</default><summary>Show the focused app's name in bold</summary></key>
+    <key name="show-window-menu" type="b"><default>true</default><summary>Show the Window menu</summary></key>
+    <key name="show-help-search" type="b"><default>true</default><summary>Show the menu search in the Help menu</summary></key>
+    <key name="show-desktop-menu" type="b"><default>true</default><summary>Show a desktop menu when no window has focus</summary></key>
+    <key name="collapse-menus-on-overflow" type="b"><default>true</default><summary>Collapse app menus when the bar runs out of space</summary></key>
+    <key name="menubar-shortcut" type="as"><default>['F10']</default><summary>Open the first app menu</summary></key>
+    <key name="focus-menubar-shortcut" type="as"><default>['&lt;Control&gt;F2']</default><summary>Move keyboard focus to the bar</summary></key>
+    <key name="search-menus-shortcut" type="as"><default>['&lt;Shift&gt;&lt;Super&gt;slash']</default><summary>Open the menu search</summary></key>
+
+    <!-- Status tray -->
+    <key name="tray-host-mode" enum="org.gnome.shell.extensions.banana-top-bar.TrayHostMode"><default>'auto'</default><summary>auto: host app status icons only when no other extension does; own: always; off: never</summary></key>
+    <key name="status-order" type="as"><default>[]</default><summary>Order of the status items, by role name, left to right</summary></key>
+    <key name="status-hidden" type="as"><default>[]</default><summary>Status items hidden by the user, by role name</summary></key>
+
+    <!-- Status widgets -->
+    <key name="clock-format" type="s"><default>'%a %-d %b  %H:%M'</default><summary>strftime format of the clock</summary></key>
+    <key name="clock-on-right" type="b"><default>true</default><summary>Move the clock to the right end of the bar</summary></key>
+    <key name="show-search-button" type="b"><default>true</default><summary>Show the search button</summary></key>
+    <key name="split-system-indicators" type="b"><default>true</default><summary>Show battery, Wi-Fi, sound and Bluetooth as separate icons</summary></key>
+    <key name="show-battery" type="b"><default>true</default><summary>Show the battery icon</summary></key>
+    <key name="show-battery-percentage" type="b"><default>false</default><summary>Show the battery percentage</summary></key>
+    <key name="show-wifi" type="b"><default>true</default><summary>Show the Wi-Fi icon</summary></key>
+    <key name="show-sound" type="b"><default>true</default><summary>Show the sound icon</summary></key>
+    <key name="show-bluetooth" type="b"><default>true</default><summary>Show the Bluetooth icon</summary></key>
+    <key name="show-dnd-indicator" type="b"><default>true</default><summary>Show an icon while Do Not Disturb is on</summary></key>
+    <key name="show-now-playing" type="b"><default>true</default><summary>Show Now Playing</summary></key>
+    <key name="show-privacy-indicators" type="b"><default>true</default><summary>Show microphone, camera and screen sharing indicators</summary></key>
+    <key name="show-user-switcher" type="b"><default>false</default><summary>Show the fast user switching menu</summary></key>
+    <key name="control-center-style" type="b"><default>true</default><summary>Restyle Quick Settings as a control center</summary></key>
+  </schema>
+</schemalist>
