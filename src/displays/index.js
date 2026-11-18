@@ -18,15 +18,31 @@ const MIRRORED_PROPS = ['style-class', 'style', 'pseudo-class'];
 // A bar on every monitor:
 //  - `bar-on-all-monitors`: one SecondaryBar per non-primary monitor, filled
 //    from services.panelExtras and styled like Main.panel.
-//  - `dim-inactive-monitor`: bars (Main.panel included) on monitors without
-//    the focused window are drawn at DIM_OPACITY.
+//  - `dim-inactive-monitor`: the contents (left/center/right boxes) of bars on
+//    monitors without the focused window, Main.panel included, are drawn at
+//    DIM_OPACITY. The bar actors' own opacity is left to appearance/auto-hide.
+//
+// Factory call (extends the contract in src/shared/panelExtras.js):
+//
+//   actor = factory.create(monitorIndex, {menuManager, bar})
+//
+//   monitorIndex  index in Main.layoutManager.monitors of the bar's monitor
+//   menuManager   the bar's PopupMenu.PopupMenuManager; a factory whose actor
+//                 holds several PanelMenu.Buttons (the menubar) calls
+//                 menuManager.addMenu(button.menu) for each, so hovering
+//                 between menus works on that bar. Menus remove themselves
+//                 from the manager when destroyed.
+//   bar           the SecondaryBar (St.Widget) the actor goes into
+//
+// Factories may ignore the second argument. If the returned actor is a
+// PanelMenu.Button, this module already adds its .menu (and re-adds it on
+// 'menu-set'); the factory does not need to.
 export class DisplaysModule extends BananaModule {
     enable() {
         // [{bar: SecondaryBar, items: [{id, actor, root}]}]
         this._bars = [];
         // Last opacity target per actor, so dimming only eases on changes.
         this._opacityTargets = new Map();
-        this._panelOpacity = Main.panel.opacity;
         this._lastActiveMonitor = Main.layoutManager.primaryIndex;
 
         const focus = this.services?.focus ?? null;
@@ -65,10 +81,8 @@ export class DisplaysModule extends BananaModule {
     disable() {
         super.disable();
         this._destroyBars();
-        if (this._opacityTargets) {
-            Main.panel.remove_transition('opacity');
-            Main.panel.opacity = this._panelOpacity ?? FULL_OPACITY;
-        }
+        if (this._opacityTargets)
+            this._restorePanelBoxes();
         this._opacityTargets = null;
         this._bars = null;
     }
@@ -141,7 +155,8 @@ export class DisplaysModule extends BananaModule {
             this._safe('destroy bar', () => {
                 record.bar.menuManager.activeMenu?.close();
                 this._clearItems(record);
-                this._opacityTargets?.delete(record.bar);
+                for (const box of this._boxesOf(record.bar))
+                    this._opacityTargets?.delete(box);
                 record.bar.destroy();
             });
         }
@@ -266,13 +281,19 @@ export class DisplaysModule extends BananaModule {
         return this._lastActiveMonitor;
     }
 
+    // The three content boxes of a bar. Dimming touches these, never the bar
+    // actor itself, whose opacity belongs to appearance / auto-hide.
+    _boxesOf(bar) {
+        return [bar._leftBox, bar._centerBox, bar._rightBox].filter(b => b);
+    }
+
     _updateDim() {
         if (!this._opacityTargets)
             return;
 
-        const bars = [[Main.panel, Main.layoutManager.primaryIndex, this._panelOpacity]];
+        const bars = [[Main.panel, Main.layoutManager.primaryIndex]];
         for (const {bar} of this._bars)
-            bars.push([bar, bar.monitorIndex, FULL_OPACITY]);
+            bars.push([bar, bar.monitorIndex]);
 
         const active = this._activeMonitor();
         // Dim only when there is more than one bar, the active monitor has one,
@@ -282,8 +303,22 @@ export class DisplaysModule extends BananaModule {
             !Main.overview.visible &&
             bars.some(([, index]) => index === active);
 
-        for (const [actor, index, full] of bars)
-            this._setOpacity(actor, dim && index !== active ? Math.min(DIM_OPACITY, full) : full);
+        for (const [bar, index] of bars) {
+            const target = dim && index !== active ? DIM_OPACITY : FULL_OPACITY;
+            for (const box of this._boxesOf(bar))
+                this._setOpacity(box, target);
+        }
+    }
+
+    // Puts Main.panel's boxes back to full opacity, but only the ones this
+    // module changed.
+    _restorePanelBoxes() {
+        for (const box of this._boxesOf(Main.panel)) {
+            if (!this._opacityTargets.has(box))
+                continue;
+            box.remove_transition('opacity');
+            box.opacity = FULL_OPACITY;
+        }
     }
 
     _setOpacity(actor, target) {
