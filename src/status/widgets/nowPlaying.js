@@ -5,6 +5,7 @@ import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -43,6 +44,14 @@ class Player {
             });
         this.canRaise = false;
         this.desktopEntry = '';
+        this.pid = 0;
+        Gio.DBus.session.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [busName]), new GLib.VariantType('(u)'),
+            Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
+                try {
+                    [this.pid] = conn.call_finish(res).deepUnpack();
+                } catch {}
+            });
         Gio.DBus.session.call(busName, MPRIS_PATH, PROPS_IFACE, 'GetAll',
             new GLib.Variant('(s)', [ROOT_IFACE]), new GLib.VariantType('(a{sv})'),
             Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
@@ -77,20 +86,29 @@ class Player {
 
     // Brings the player to the front: MPRIS Raise, else its desktop app.
     raise() {
-        const app = this.desktopEntry
-            ? Shell.AppSystem.get_default().lookup_app(`${this.desktopEntry}.desktop`) : null;
-        if (!this.canRaise && app) {
+        // The Shell focuses the player's window itself: Wayland ignores an
+        // app's own Raise (focus stealing prevention).
+        const app = this._app();
+        const windows = app?.get_windows() ?? [];
+        if (windows.length) {
+            Main.activateWindow(windows[0]);
+            return;
+        }
+        if (app) {
             app.activate();
             return;
         }
         Gio.DBus.session.call(this.busName, MPRIS_PATH, ROOT_IFACE, 'Raise', null, null,
-            Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
-                try {
-                    conn.call_finish(res);
-                } catch {
-                    app?.activate();
-                }
-            });
+            Gio.DBusCallFlags.NONE, 3000, this._cancellable, () => {});
+    }
+
+    // The player's app: its DesktopEntry, else the app owning its process.
+    _app() {
+        const system = Shell.AppSystem.get_default();
+        const byEntry = this.desktopEntry ? system.lookup_app(`${this.desktopEntry}.desktop`) : null;
+        if (byEntry)
+            return byEntry;
+        return this.pid ? Shell.WindowTracker.get_default().get_app_from_pid(this.pid) : null;
     }
 
     call(method) {
