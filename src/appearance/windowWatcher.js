@@ -21,12 +21,14 @@ const IGNORED_TYPES = new Set([
     Meta.WindowType.OVERRIDE_OTHER,
 ]);
 
-// Watches windows on the primary monitor's active workspace: touching (a
-// maximized window), touchingWindow (focused one first, else topmost),
-// hasWindows, overview. Emits 'changed' (debounced) and 'geometry-changed'.
+// Watches windows on one monitor's active workspace: touching (a maximized
+// window), touchingWindow (focused one first, else topmost), hasWindows,
+// overview. monitorIndex() names the monitor (default: the primary one).
+// Emits 'changed' (debounced) and 'geometry-changed'.
 export class WindowWatcher extends Signals.EventEmitter {
-    constructor() {
+    constructor(monitorIndex = () => Main.layoutManager.primaryIndex) {
         super();
+        this._monitorIndex = monitorIndex;
         this._connections = new Connections();
         this._windowConnections = new Map();
         this._timers = new Timers();
@@ -135,7 +137,7 @@ export class WindowWatcher extends Signals.EventEmitter {
     }
 
     _compute() {
-        const monitor = Main.layoutManager.primaryMonitor;
+        const monitor = Main.layoutManager.monitors[this._monitorIndex()];
         if (!monitor)
             return [false, null, false];
         const workspace = global.workspace_manager.get_active_workspace();

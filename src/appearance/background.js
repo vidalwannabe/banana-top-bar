@@ -10,12 +10,12 @@ const BLUR_NAME = 'banana-appearance-blur';
 
 const TRANSPARENT = new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 0});
 
-// Layer below Main.panel: eased color plus optional blur (Main.panel is
-// redirected offscreen, so the blur can't live on it). The outer actor follows
-// panelBox and clips; the inner one follows Main.panel's slide and opacity.
+// Layer below a bar: eased color plus optional blur (bars are redirected
+// offscreen, so the blur can't live on them). The outer actor follows `frame`
+// and clips; the inner one follows `bar`'s slide and opacity. Main.panel uses
+// frame = panelBox; a secondary bar is its own frame.
 export class PanelBackground {
-    constructor() {
-        const panelBox = Main.layoutManager.panelBox;
+    constructor({frame = Main.layoutManager.panelBox, bar = Main.panel} = {}) {
         this._bindings = [];
 
         this._outer = new St.Widget({
@@ -24,7 +24,7 @@ export class PanelBackground {
             clip_to_allocation: true,
             layout_manager: new Clutter.BinLayout(),
             constraints: new Clutter.BindConstraint({
-                source: panelBox,
+                source: frame,
                 coordinate: Clutter.BindCoordinate.ALL,
             }),
         });
@@ -46,12 +46,14 @@ export class PanelBackground {
 
         const flags = GObject.BindingFlags.SYNC_CREATE;
         this._bindings.push(
-            panelBox.bind_property('visible', this._outer, 'visible', flags),
-            panelBox.bind_property('translation-y', this._outer, 'translation-y', flags),
-            Main.panel.bind_property('translation-y', this._inner, 'translation-y', flags),
-            Main.panel.bind_property('opacity', this._inner, 'opacity', flags));
+            frame.bind_property('visible', this._outer, 'visible', flags),
+            frame.bind_property('translation-y', this._outer, 'translation-y', flags),
+            bar.bind_property('opacity', this._inner, 'opacity', flags));
+        if (bar !== frame)
+            this._bindings.push(bar.bind_property('translation-y', this._inner, 'translation-y', flags));
 
-        Main.layoutManager.uiGroup.insert_child_below(this._outer, panelBox);
+        const parent = frame.get_parent() ?? Main.layoutManager.uiGroup;
+        parent.insert_child_below(this._outer, frame);
     }
 
     // color {r, g, b} or null, alpha 0..1, blurRadius in logical px (0 = none).
