@@ -5,6 +5,7 @@ import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -27,10 +28,13 @@ class BananaMenuItem extends PopupMenu.PopupBaseMenuItem {
         }
         this.label = new St.Label({
             text: label,
+            style_class: 'banana-menu-ui-item-label',
             x_expand: true,
             y_expand: true,
             y_align: Clutter.ActorAlign.CENTER,
         });
+        // Long labels (bookmark titles) end in "…" instead of widening the menu.
+        this.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this.add_child(this.label);
         this.label_actor = this.label;
         if (accel) {
@@ -52,6 +56,7 @@ export const BananaSubMenuItem = GObject.registerClass(
 class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
     _init({label = '', icon = null, mnemonic = null} = {}) {
         super._init(label, !!icon);
+        this.label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this.add_style_class_name('banana-menu-ui-submenu-item');
         if (icon)
             this.icon.gicon = icon;

@@ -139,6 +139,12 @@
     padding-left: 16px;
 }
 
+/* Long item labels are cut with "…" at this width. */
+.banana-menu-ui-menu .banana-menu-ui-item-label,
+.banana-menu-ui-menu .popup-submenu-menu-item > StLabel {
+  max-width: 26em;
+}
+
 /* ---- status-tray.css ---- */
 /* Status tray: app status icons, order and hiding. */
 
