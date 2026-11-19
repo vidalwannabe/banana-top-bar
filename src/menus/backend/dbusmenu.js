@@ -28,6 +28,7 @@ export class DBusMenuSource extends MenuSource {
         this._destroyed = false;
         // DBusMenu id -> {props: {name: GLib.Variant}, children: [ids]}
         this._nodes = new Map();
+        this._opened = new Set(); // ids told "opened", to send "closed" later
         this._root = [];
         this._byId = new Map(); // MenuItem id -> MenuItem of the current tree
         this._icons = new Map(); // DBusMenu id -> [key, Gio.Icon]
@@ -68,7 +69,9 @@ export class DBusMenuSource extends MenuSource {
 
     // Optional hook (not yet in model.js): the submenu of `item` closed.
     aboutToHide(item) {
-        this._sendEvent(item, 'closed');
+        const id = this._dbusId(item);
+        if (id !== null && this._opened.delete(id))
+            this._sendEvent(item, 'closed');
     }
 
     _sendEvent(item, type) {
@@ -93,10 +96,15 @@ export class DBusMenuSource extends MenuSource {
             if (this._destroyed)
                 return false;
         }
-        // Some apps (Qt, Electron) fill their menus on 'opened' instead.
-        this._sendEvent(item, 'opened');
+        // Apps that fill menus lazily do it on 'opened'. Only send it for an
+        // empty submenu: Firefox shows its own in-window menu bar for every
+        // menu it is told is open.
         const node = this._nodes.get(id);
         const empty = !node || node.children.length === 0;
+        if (empty) {
+            this._opened.add(id);
+            this._sendEvent(item, 'opened');
+        }
         if (!needUpdate && !(empty && item.type === 'submenu'))
             return false;
         const before = treeSignature(item.children ?? []);

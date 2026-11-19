@@ -3,6 +3,7 @@
 // logs. Also used by the status tray: keep fillPopupMenu's signature stable.
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -191,8 +192,84 @@ function renderChildren(menu, source, item, depth) {
 }
 
 // Runs aboutToShow before `item` opens; re-renders `menu` if its children changed.
+// The MenuItem with `id` in the source's current tree, or null.
+function findById(items, id, depth = 0) {
+    for (const it of items ?? []) {
+        if (it.id === id)
+            return it;
+        if (depth < MAX_DEPTH && it.children?.length) {
+            const found = findById(it.children, id, depth + 1);
+            if (found)
+                return found;
+        }
+    }
+    return null;
+}
+
+// Direct children only: a filled grandchild must not redraw (and close) the
+// submenu that holds it.
+function childrenSignature(items) {
+    return (items ?? []).map(i =>
+        `${i.id}|${i.type}|${i.label}|${i.enabled !== false}|${i.visible !== false}|${i.toggled ? 1 : 0}`)
+        .join(';');
+}
+
+// Apps such as Firefox fill a submenu only after it opened and send it a
+// moment later: redraw the open menu when its own children change.
+function followWhileOpen(menu, source, item, depth) {
+    if (menu._bananaFollow)
+        return;
+    let idleId = 0;
+    const redraw = () => {
+        idleId = 0;
+        if (menu._bananaDestroyed)
+            return GLib.SOURCE_REMOVE;
+        let fresh = null;
+        try {
+            fresh = findById(source.getRoot(), item.id);
+        } catch {}
+        const sig = childrenSignature(fresh?.children);
+        if (!fresh || sig === menu._bananaShownSig)
+            return GLib.SOURCE_REMOVE;
+        menu._bananaShownSig = sig;
+        menu.removeAll();
+        renderChildren(menu, source, fresh, depth);
+        return GLib.SOURCE_REMOVE;
+    };
+    const changedId = source.connect('changed', () => {
+        if (!idleId)
+            idleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, redraw);
+    });
+    const top = menu._getTopMenu?.() ?? menu;
+    const stop = () => {
+        if (!menu._bananaFollow)
+            return;
+        menu._bananaFollow = null;
+        try {
+            source.disconnect(changedId);
+        } catch {}
+        if (idleId)
+            GLib.source_remove(idleId);
+        idleId = 0;
+        for (const [m, id] of closeIds) {
+            try {
+                m.disconnect(id);
+            } catch {}
+        }
+    };
+    const closeIds = [...new Set([menu, top])].map(m =>
+        [m, m.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                stop();
+        })]);
+    menu._bananaFollow = stop;
+    menu._bananaShownSig = childrenSignature(item.children);
+    menu.connect('destroy', stop);
+}
+
 export function refreshOnOpen(menu, source, item, depth = 1) {
     watch(menu);
+    followWhileOpen(menu, source, item, depth);
     const generation = (menu._bananaGeneration ?? 0) + 1;
     menu._bananaGeneration = generation;
     let promise;
@@ -207,6 +284,7 @@ export function refreshOnOpen(menu, source, item, depth = 1) {
             return false;
         const focus = global.stage.get_key_focus();
         const hadFocus = !!focus && menu.box.contains(focus);
+        menu._bananaShownSig = childrenSignature(item.children);
         menu.removeAll();
         renderChildren(menu, source, item, depth);
         if (hadFocus)
