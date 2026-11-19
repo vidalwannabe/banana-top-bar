@@ -320,6 +320,7 @@ class OtherIcon {
         this._actor = actor;
         this._stash = new StockStash();
         this.button = new OtherButton();
+        this.button._bananaSource = actor; // names.js: the program behind it
         // The Shell may destroy the bar (on shutdown) before we do.
         this.button.connect('destroy', () => {
             this.button = null;

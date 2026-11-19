@@ -161,6 +161,7 @@ export class TrayHost {
             return;
         const role = this._roleFor(entry.item);
         const button = new TrayButton(entry.item, this._icons, this._log);
+        button._bananaTrayItem = entry.item; // names.js: the app's title
         entry.button = button;
         const box = Main.panel._rightBox;
         const qs = Main.panel.statusArea.quickSettings?.container;

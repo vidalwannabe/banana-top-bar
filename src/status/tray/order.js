@@ -5,10 +5,14 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {Connections} from '../../shared/signals.js';
+import {displayName} from '../names.js';
 
 const ORDER_KEY = 'status-order';
 const KNOWN_KEY = 'status-known';
 const HIDDEN_KEY = 'status-hidden';
+const SHOWN_KEY = 'status-shown';
+const NAMES_KEY = 'status-names';
+const SHOWN_DELAY_MS = 500;
 const DRAG_THRESHOLD = 6;
 // Alt, since GNOME takes Super + click for moving windows; Super works where it gets here.
 const SUPER = Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
@@ -37,6 +41,9 @@ export class StatusOrder {
         this._natural = this._box.get_children();
         // container -> {visible: what the Shell wants, handler id}
         this._visibility = new Map();
+        // container -> notify::visible id, to publish status-shown for prefs
+        this._shownIds = new Map();
+        this._shownId = 0;
         this._drag = null;
         this._swallowRelease = 0;
         this._contextMenu = null;
@@ -74,6 +81,12 @@ export class StatusOrder {
             GLib.source_remove(this._applyId);
             this._applyId = 0;
         }
+        if (this._shownId) {
+            GLib.source_remove(this._shownId);
+            this._shownId = 0;
+        }
+        for (const container of [...this._shownIds.keys()])
+            this._unwatchShown(container);
         this._connections.disconnectAll();
         this._restore();
         this._visibility.clear();
@@ -115,6 +128,7 @@ export class StatusOrder {
         if (this._reordering)
             return;
         this._natural = this._natural.filter(a => a !== actor);
+        this._unwatchShown(actor);
         // Restore the owner's visibility, so it isn't left hidden on return or after disable().
         this._forgetVisibility(actor, false);
         if (this._contextMenu?.sourceActor === actor)
@@ -196,8 +210,65 @@ export class StatusOrder {
         }
 
         const hidden = new Set(this._settings.get_strv(HIDDEN_KEY));
-        for (const {role, container} of items)
+        for (const {role, container} of items) {
             this._setHidden(container, hidden.has(role));
+            if (!this._shownIds.has(container)) {
+                // Apps hide either the container or the button in it (GSConnect).
+                const watched = [container, Main.panel.statusArea[role]].filter(Boolean);
+                this._shownIds.set(container, watched.map(o => [o, o.connect('notify::visible', () => this._queueShown())]));
+            }
+        }
+        this._queueShown();
+    }
+
+    // Publishes status-shown and status-names. Prefs mark items their own app hides (e.g. GSConnect's device icon outside
+    // panel mode): moving those changes nothing in the bar.
+    _queueShown() {
+        if (this._shownId || this._boxGone || !this._settings.settings_schema.has_key(SHOWN_KEY))
+            return;
+        this._shownId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SHOWN_DELAY_MS, () => {
+            this._shownId = 0;
+            try {
+                const items = this._items();
+                const shown = items
+                    .filter(({role, container}) => (this._visibility.get(container)?.visible ?? container.visible) &&
+                        (Main.panel.statusArea[role]?.visible ?? true))
+                    .map(i => i.role).sort();
+                if (shown.join('\n') !== [...this._settings.get_strv(SHOWN_KEY)].sort().join('\n'))
+                    this._settings.set_strv(SHOWN_KEY, shown);
+                this._publishNames(items);
+            } catch (e) {
+                this._log.error('saving shown status items failed:', e);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    // Program names for prefs; names of items gone for now stay.
+    _publishNames(items) {
+        if (!this._settings.settings_schema.has_key(NAMES_KEY))
+            return;
+        const old = this._settings.get_value(NAMES_KEY).deepUnpack();
+        const names = {...old};
+        for (const {role} of items) {
+            const name = displayName(role, Main.panel.statusArea[role], STOCK_NAMES);
+            if (name)
+                names[role] = name;
+        }
+        if (JSON.stringify(names) !== JSON.stringify(old))
+            this._settings.set_value(NAMES_KEY, new GLib.Variant('a{ss}', names));
+    }
+
+    _unwatchShown(container) {
+        const handlers = this._shownIds.get(container);
+        if (!handlers)
+            return;
+        this._shownIds.delete(container);
+        for (const [obj, id] of handlers) {
+            try {
+                obj.disconnect(id);
+            } catch {}
+        }
     }
 
     _setHidden(container, hide) {
