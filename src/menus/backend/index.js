@@ -30,6 +30,7 @@ const GTK_PROPS = [
 const MAX_TRANSIENT_DEPTH = 4;
 // A second look for an unregistered menu, for apps that publish it late.
 const PROBE_RETRY_MS = 3000;
+const MAX_LIVE_SOURCES = 4;
 
 const log = makeLogger('menu-backend');
 
@@ -49,15 +50,10 @@ export class MenuBackend extends Signals.EventEmitter {
         super();
         this._cache = new Map(); // Meta.Window -> {source, key, ids}
         this._cgroups = new WeakMap(); // Meta.Window -> systemd scope or null
-        this._probes = new WeakMap(); // Meta.Window -> {result, tries}
+        this._probes = new Map(); // app scope -> {result, tries}
         this._registrar = null;
         this._displayId = 0;
         this._enabled = false;
-        this._cancellable?.cancel();
-        this._cancellable = null;
-        for (const id of this._probeTimers ?? [])
-            GLib.source_remove(id);
-        this._probeTimers = null;
     }
 
     enable() {
@@ -65,8 +61,9 @@ export class MenuBackend extends Signals.EventEmitter {
             return;
         this._enabled = true;
         this._cancellable = new Gio.Cancellable();
-        this._probes = new WeakMap();
+        this._probes = new Map(); // app scope -> {result, tries}
         this._probeTimers = new Set();
+        this._pidCache = new Map(); // unique bus name -> pid
         this._registrar = new Registrar();
         this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
         this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
@@ -77,6 +74,11 @@ export class MenuBackend extends Signals.EventEmitter {
         if (!this._enabled)
             return;
         this._enabled = false;
+        this._cancellable?.cancel();
+        this._cancellable = null;
+        for (const id of this._probeTimers ?? [])
+            GLib.source_remove(id);
+        this._probeTimers = null;
         for (const window of [...this._cache.keys()])
             this._forget(window, false);
         this._registrar.disconnect(this._registrarId);
@@ -88,6 +90,7 @@ export class MenuBackend extends Signals.EventEmitter {
     getMenuForWindow(metaWindow) {
         if (!this._enabled || !metaWindow)
             return null;
+        this._touch(metaWindow);
         let window = metaWindow;
         for (let depth = 0; window && depth <= MAX_TRANSIENT_DEPTH; depth++) {
             const source = this._sourceFor(window);
@@ -96,6 +99,15 @@ export class MenuBackend extends Signals.EventEmitter {
             window = window.get_transient_for?.() ?? null;
         }
         return null;
+    }
+
+    // Keeps live sources only for the few most recently focused windows; the
+    // rest are dropped and rebuilt on demand.
+    _touch(window) {
+        this._recent = (this._recent ?? []).filter(w => w !== window);
+        this._recent.unshift(window);
+        for (const old of this._recent.splice(MAX_LIVE_SOURCES))
+            this._forget(old, false);
     }
 
     // ---- per window --------------------------------------------------------
@@ -192,19 +204,20 @@ export class MenuBackend extends Signals.EventEmitter {
     // Looks once (and once more a bit later) for an unregistered menu in the
     // window's app scope; see probe.js.
     _probedMenu(window, cgroup) {
-        if (!cgroup)
+        // GtkApplication windows export menus through GTK; nothing to find.
+        if (!cgroup || window.gtk_unique_bus_name)
             return null;
-        const state = this._probes.get(window);
+        const state = this._probes.get(cgroup);
         if (state?.result)
             return state.result;
         if (state)
             return null;
         const probe = {result: null, tries: 0};
-        this._probes.set(window, probe);
+        this._probes.set(cgroup, probe);
         const run = () => {
             probe.tries++;
-            probeMenuInScope(cgroup, this._cancellable).then(found => {
-                if (!this._enabled || this._probes.get(window) !== probe)
+            probeMenuInScope(cgroup, this._cancellable, this._pidCache).then(found => {
+                if (!this._enabled || this._probes.get(cgroup) !== probe)
                     return;
                 if (found) {
                     probe.result = found;

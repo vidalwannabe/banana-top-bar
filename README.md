@@ -10,7 +10,7 @@ macOS menu bar: it follows the app in front of you.
 - **System menu** in place of Activities: About this computer, Settings, Recent Items, Force Quit, Suspend, Restart, Shut Down, Lock and Log Out.
 - **Global app menus** for apps that export them (GTK apps with a menu bar, GTK3 apps with `appmenu-gtk3-module`, Qt apps on XWayland, Electron and Chromium, LibreOffice, JetBrains IDEs).
 - **App menu, Window menu and Help menu with search** for every app, including the ones without exported menus.
-- **Keyboard:** `F10` opens the first menu, `Ctrl+F2` focuses the bar, `Shift+Super+/` searches the menus.
+- **Keyboard:** `Ctrl+F2` focuses the bar (a shortcut to open the first menu can be set in the preferences), `Shift+Super+/` searches the menus.
 - **Adaptive look:** transparent, translucent with blur, or opaque; light or dark text for the wallpaper; opaque or tinted while a window touches the bar.
 - **Auto-hide:** never, in full screen, on the desktop or always, revealed at the top edge.
 - **A bar on every monitor**, dimmed on monitors without the focused window.

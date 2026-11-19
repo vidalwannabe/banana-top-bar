@@ -11,6 +11,30 @@ import {PANEL_ICON_SIZE, choosePixmap, pixmapToIcon, scaleFactor} from './icon.j
 import {fileIsMonochrome, pixmapIsMonochrome, setMonochrome} from './mono.js';
 
 const TOOLTIP_DELAY = 600; // ms
+const FIRST_LAYOUT_WAIT_MS = 800;
+
+// Resolves on the source's next 'changed' or after `ms`.
+function waitForChange(source, ms) {
+    return new Promise(resolve => {
+        let done = false;
+        let timer = 0;
+        const finish = () => {
+            if (done)
+                return;
+            done = true;
+            source.disconnect(handler);
+            if (timer)
+                GLib.source_remove(timer);
+            resolve();
+        };
+        const handler = source.connect('changed', finish);
+        timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+            timer = 0;
+            finish();
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+}
 
 // The menu classes come from the menu backend and UI modules, built on other
 // branches. Until they are merged the tray falls back to an "Activate" item.
@@ -100,18 +124,28 @@ class BananaTrayButton extends PanelMenu.Button {
         const p = this._item.props;
         const attention = p.status === 'NeedsAttention';
         const size = PANEL_ICON_SIZE * scaleFactor();
-        let gicon = null;
-        if (attention) {
-            gicon = this._iconResolver.resolve(p.attentionIconName, p.iconThemePath, size) ??
-                pixmapToIcon(p.attentionIconPixmap, size);
-        }
-        gicon ??= this._iconResolver.resolve(p.iconName, p.iconThemePath, size) ??
-            pixmapToIcon(p.iconPixmap, size);
-        if (!gicon && p.iconName)
-            gicon = new Gio.ThemedIcon({name: p.iconName});
-        if (!gicon || !this._icon.gicon || !gicon.equal(this._icon.gicon)) {
-            this._icon.gicon = gicon;
-            this._syncMonochrome(gicon, attention ? p.attentionIconPixmap : p.iconPixmap, size);
+        // Rebuild the icon only when something it is made of changed (any
+        // property change used to rebuild textures and rescan pixels).
+        const pixmap = attention ? p.attentionIconPixmap : p.iconPixmap;
+        const iconKey = [attention, p.iconName, p.attentionIconName, p.iconThemePath, size].join('|');
+        const samePixmap = this._lastPixmap === pixmap ||
+            (this._lastPixmap && pixmap && this._lastPixmap.equal(pixmap));
+        if (iconKey !== this._lastIconKey || !samePixmap) {
+            this._lastIconKey = iconKey;
+            this._lastPixmap = pixmap;
+            let gicon = null;
+            if (attention) {
+                gicon = this._iconResolver.resolve(p.attentionIconName, p.iconThemePath, size) ??
+                    pixmapToIcon(p.attentionIconPixmap, size);
+            }
+            gicon ??= this._iconResolver.resolve(p.iconName, p.iconThemePath, size) ??
+                pixmapToIcon(p.iconPixmap, size);
+            if (!gicon && p.iconName)
+                gicon = new Gio.ThemedIcon({name: p.iconName});
+            if (!gicon || !this._icon.gicon || !gicon.equal(this._icon.gicon)) {
+                this._icon.gicon = gicon;
+                this._syncMonochrome(gicon, pixmap, size);
+            }
         }
 
         this.visible = p.status !== 'Passive';
@@ -120,10 +154,11 @@ class BananaTrayButton extends PanelMenu.Button {
         if (this._tooltip)
             this._tooltip.text = this._tooltipText();
 
-        // Menu path changed: drop the old source; a new one is made on open.
+        // Menu path changed: drop the old source and fetch the new menu now.
         const key = p.menu ? `${this._item.uniqueName}${p.menu}` : null;
         if (key !== this._sourceKey)
             this._dropSource();
+        this._prefetchMenu();
     }
 
     // ---- input -----------------------------------------------------------
@@ -236,6 +271,14 @@ class BananaTrayButton extends PanelMenu.Button {
         const api = await loadMenuApi();
         if (request !== this._menuRequest || !this._item || this.menu.isOpen)
             return;
+        // The first layout may still be on its way: wait briefly for it
+        // instead of opening an empty or "Activate"-only menu.
+        const source = this._ensureSource(api);
+        if (source && source.getRoot().length === 0) {
+            await waitForChange(source, FIRST_LAYOUT_WAIT_MS);
+            if (request !== this._menuRequest || !this._item || this.menu.isOpen)
+                return;
+        }
         try {
             this._fillMenu(api);
         } catch (e) {
@@ -245,14 +288,34 @@ class BananaTrayButton extends PanelMenu.Button {
         if (this.menu.numMenuItems === 0)
             return;
         this.menu.open();
-        // DBusMenu wants AboutToShow on the root before showing.
-        if (this._source && typeof this._source.aboutToShowRoot === 'function') {
-            const source = this._source;
-            source.aboutToShowRoot().then(changed => {
-                if (changed && source === this._source && this.menu.isOpen)
-                    this._refill(api);
-            }).catch(() => {});
-        }
+    }
+
+    // Creates the item's menu source once its Menu path is known, so the
+    // layout is fetched before the first click.
+    _ensureSource(api) {
+        const p = this._item?.props;
+        if (!api || !p?.menu)
+            return null;
+        const key = `${this._item.uniqueName}${p.menu}`;
+        if (this._source && this._sourceKey === key)
+            return this._source;
+        this._dropSource();
+        this._source = new api.DBusMenuSource(this._item.uniqueName, p.menu);
+        this._sourceKey = key;
+        this._sourceChangedId = this._source.connect('changed', () => {
+            if (this.menu.isOpen)
+                this._refill(api);
+        });
+        return this._source;
+    }
+
+    _prefetchMenu() {
+        if (!this._item?.props.menu || this._sourceKey === `${this._item.uniqueName}${this._item.props.menu}`)
+            return;
+        loadMenuApi().then(api => {
+            if (this._item)
+                this._ensureSource(api);
+        }).catch(() => {});
     }
 
     _fillMenu(api) {
@@ -261,14 +324,7 @@ class BananaTrayButton extends PanelMenu.Button {
             this._fillFallback();
             return;
         }
-        if (!this._source) {
-            this._source = new api.DBusMenuSource(this._item.uniqueName, p.menu);
-            this._sourceKey = `${this._item.uniqueName}${p.menu}`;
-            this._sourceChangedId = this._source.connect('changed', () => {
-                if (this.menu.isOpen)
-                    this._refill(api);
-            });
-        }
+        this._ensureSource(api);
         this.menu.removeAll();
         const items = this._source.getRoot();
         if (items.length === 0)

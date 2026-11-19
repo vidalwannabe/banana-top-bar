@@ -202,6 +202,9 @@ export class AutohideModule extends BananaModule {
     // True when the mode wants the bar out of the way right now.
     _modeWantsHidden() {
         const monitor = this._layout.primaryMonitor;
+        // Never draw over a full-screen window unless revealed.
+        if (monitor?.inFullscreen)
+            return true;
         switch (this._mode) {
         case 'always':
             return true;
@@ -228,7 +231,9 @@ export class AutohideModule extends BananaModule {
         // Lock screen, login screen and other non-user modes.
         if (Main.sessionMode.isLocked || Main.sessionMode.isGreeter || !Main.sessionMode.hasWindows)
             return true;
-        if (Main.panel.menuManager.activeMenu)
+        // Any panel menu, including ones with their own manager (the status
+        // area's Alt + right click menu), or a dialog holds a modal grab.
+        if (Main.panel.menuManager.activeMenu || Main.modalCount > 0)
             return true;
         return this._focusInBar();
     }
