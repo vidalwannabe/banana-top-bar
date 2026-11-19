@@ -203,6 +203,35 @@ export const tests = {
         }
     },
 
+    // Firefox renumbers every item on updates: a stale item still reaches
+    // the item at its label path, also before our layout caught up.
+    async staleIdsResolveByLabelPath() {
+        const app = new FakeMenu();
+        const source = new DBusMenuSource(app.name, PATH);
+        try {
+            await nextSignal(source, 'changed');
+            const file = source.getRoot()[0];
+            const quit = file.children[2];
+            app.nodes[0].children = [11, 2, 9];
+            app.nodes[11] = {...app.nodes[1], children: [3, 4, 15]};
+            app.nodes[15] = app.nodes[5];
+            delete app.nodes[1];
+            delete app.nodes[5];
+            app.layoutUpdated(0);
+            await sleep(15); // signal in, layout not fetched yet
+            source.activate(quit);
+            await until(() => app.events.some(e => e[1] === 'clicked'), 2000, 'clicked');
+            assertEqual(app.events.find(e => e[1] === 'clicked')[0], 15, 'current id');
+            await source.aboutToShow(file);
+            source.aboutToHide(file);
+            await until(() => app.events.some(e => e[1] === 'closed'), 2000, 'closed');
+            assertEqual(app.events.find(e => e[1] === 'closed')[0], 11, 'closed current id');
+        } finally {
+            source.destroy();
+            app.destroy();
+        }
+    },
+
     async badArgumentsAndVanishedApp() {
         const bad = new DBusMenuSource('not a name', 'nope');
         assertEqual(bad.getRoot(), []);
