@@ -9,14 +9,27 @@ import {enumRow, group, iconButton, page, resetButton, switchRow} from './rows.j
 const WIDGETS = 'enable-status-widgets';
 // Hiding this one would leave no way to reach the system settings.
 const ALWAYS_SHOWN = new Set(['quickSettings']);
+const SPLIT = 'split-system-indicators';
+// Buttons that exist only while SPLIT is on (src/status/widgets/split.js): the
+// four with their own menus and every other Quick Settings icon (banana-qs-*).
+const SPLIT_ROLES = new Set(['banana-wifi', 'banana-bluetooth', 'banana-sound', 'banana-battery']);
+const splitOnly = role => SPLIT_ROLES.has(role) || role.startsWith('banana-qs-');
 
 export function statusPage(ctx) {
     const p = page(_('Status Area'), 'preferences-desktop-apps-symbolic');
+    p.add(splitGroup(ctx));
     p.add(trayGroup(ctx));
     p.add(new StatusItems(ctx).group);
     p.add(clockGroup(ctx));
-    p.add(indicatorsGroup(ctx));
     return p;
+}
+
+function splitGroup(ctx) {
+    const g = group(ctx, '', '', WIDGETS);
+    g.add(switchRow(ctx, SPLIT, _('Separate Buttons'),
+        _('Show each Quick Settings icon, such as Wi-Fi, sound and battery, as its own button. ' +
+          'Off keeps them together in one button, as in GNOME.')));
+    return g;
 }
 
 function trayGroup(ctx) {
@@ -66,7 +79,7 @@ function roleName(role) {
 /** Rows for status-known items in display order: a switch (status-hidden) and move buttons. */
 class StatusItems {
     #ctx;
-    // Role -> {row, up, down}; rows stay put across moves (see #rebuild).
+    // Role -> {row, up, down, toggle}; rows stay put across moves (see #rebuild).
     #rows = new Map();
     #order = [];
     #switches = new Map();
@@ -74,7 +87,7 @@ class StatusItems {
 
     constructor(ctx) {
         this.#ctx = ctx;
-        const reset = iconButton('edit-undo-symbolic', _('Show every item in its default order'), () => {
+        const reset = iconButton('edit-undo-symbolic', _('Restore the default order and visibility'), () => {
             ctx.settings.reset('status-order');
             ctx.settings.reset('status-hidden');
         });
@@ -98,6 +111,25 @@ class StatusItems {
         ctx.onSetting('status-hidden', () => this.#syncSwitches());
         ctx.onSetting('status-shown', () => this.#syncShown());
         ctx.onSetting('status-names', () => this.#syncNames());
+        ctx.onSetting(SPLIT, () => {
+            this.#rebuild();
+            this.#syncShown();
+        });
+    }
+
+    // A split-only button while the buttons are together: not in the bar, so
+    // hiding or moving it would do nothing.
+    #locked(role) {
+        return splitOnly(role) && !this.#ctx.settings.get_boolean(SPLIT);
+    }
+
+    // The nearest index from `from` in `delta`'s direction whose item can move, or -1.
+    #neighbor(order, from, delta) {
+        for (let i = from + delta; i >= 0 && i < order.length; i += delta) {
+            if (!this.#locked(order[i]))
+                return i;
+        }
+        return -1;
     }
 
     // Program names the extension found (src/status/names.js); a guess until then.
@@ -122,8 +154,13 @@ class StatusItems {
             shown = this.#ctx.settings.get_strv('status-shown');
         } catch {}
         for (const [role, {row}] of this.#rows) {
-            const away = shown.length > 0 && !shown.includes(role);
-            const subtitle = away ? `${_('Hidden by its app right now')} · ${role}` : role;
+            const locked = this.#locked(role);
+            const away = locked || (shown.length > 0 && !shown.includes(role));
+            let subtitle = role;
+            if (locked)
+                subtitle = `${_('Only with Separate Buttons on')} · ${role}`;
+            else if (away)
+                subtitle = `${_('Hidden by its app right now')} · ${role}`;
             row.subtitle = GLib.markup_escape_text(subtitle, -1);
             if (away)
                 row.add_css_class('dim-label');
@@ -160,9 +197,12 @@ class StatusItems {
         this.#order = order;
         this.#list.invalidate_sort();
         order.forEach((role, i) => {
-            const {up, down} = this.#rows.get(role);
-            up.sensitive = i > 0;
-            down.sensitive = i < order.length - 1;
+            const {up, down, toggle} = this.#rows.get(role);
+            const locked = this.#locked(role);
+            up.sensitive = !locked && this.#neighbor(order, i, -1) >= 0;
+            down.sensitive = !locked && this.#neighbor(order, i, 1) >= 0;
+            if (!ALWAYS_SHOWN.has(role))
+                toggle.sensitive = !locked;
         });
     }
 
@@ -188,7 +228,7 @@ class StatusItems {
         row.add_suffix(down);
         row.add_suffix(toggle);
         row.activatable_widget = toggle;
-        return {row, up, down};
+        return {row, up, down, toggle};
     }
 
     #syncSwitches() {
@@ -228,8 +268,9 @@ class StatusItems {
         // Moving an item makes the whole shown order the user's order.
         const order = this.#displayOrder();
         const from = order.indexOf(role);
-        const to = from + delta;
-        if (from < 0 || to < 0 || to >= order.length)
+        // Past split-only items while those are out of the bar.
+        const to = from < 0 ? -1 : this.#neighbor(order, from, delta);
+        if (to < 0)
             return;
         [order[from], order[to]] = [order[to], order[from]];
         settings.set_strv('status-order', order);
@@ -300,37 +341,3 @@ function clockGroup(ctx) {
     g.add(help);
     return g;
 }
-
-function indicatorsGroup(ctx) {
-    const g = group(ctx, _('Indicators'), '', WIDGETS);
-    g.add(switchRow(ctx, 'show-search-button', _('Search Button'),
-        _('A button that opens the GNOME search')));
-
-    g.add(switchRow(ctx, 'split-system-indicators', _('Separate System Icons'),
-        _('Show battery, Wi-Fi, sound and Bluetooth as separate icons')));
-    const split = s => s.get_boolean('split-system-indicators');
-    const dependent = [
-        ['show-battery', _('Battery'), '', split],
-        ['show-battery-percentage', _('Battery Percentage'), _('Show the charge next to the battery icon'),
-            s => split(s) && s.get_boolean('show-battery')],
-        ['show-wifi', _('Wi-Fi'), '', split],
-        ['show-sound', _('Sound'), '', split],
-        ['show-bluetooth', _('Bluetooth'), '', split],
-    ];
-    for (const [key, title, subtitle, predicate] of dependent) {
-        const row = switchRow(ctx, key, title, subtitle);
-        ctx.sensitiveWhen(row, ['split-system-indicators', 'show-battery'], predicate);
-        g.add(row);
-    }
-
-    g.add(switchRow(ctx, 'show-dnd-indicator', _('Do Not Disturb'),
-        _('Show an icon while Do Not Disturb is on')));
-    g.add(switchRow(ctx, 'show-now-playing', _('Now Playing'),
-        _('Show what is playing in media apps')));
-    g.add(switchRow(ctx, 'show-privacy-indicators', _('Privacy Indicators'),
-        _('Show when the microphone, the camera or screen sharing is in use')));
-    g.add(switchRow(ctx, 'show-user-switcher', _('Fast User Switching'),
-        _('Show a menu to switch to another user')));
-    return g;
-}
-

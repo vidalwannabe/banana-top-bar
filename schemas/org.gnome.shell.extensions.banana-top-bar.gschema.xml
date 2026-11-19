@@ -71,21 +71,12 @@
     <key name="status-shown" type="as"><default>[]</default><summary>Status items their apps show right now (written by the extension, read by prefs)</summary></key>
     <key name="status-names" type="a{ss}"><default>{}</default><summary>Program names of status items, by role (written by the extension, read by prefs)</summary></key>
     <key name="status-order-version" type="i"><default>0</default><summary>Internal: 2 once status-order holds only the user's own arrangement</summary></key>
-    <key name="status-hidden" type="as"><default>[]</default><summary>Status items hidden by the user, by role name</summary></key>
+    <key name="status-hidden" type="as"><default>['banana-user-switcher']</default><summary>Status items hidden by the user, by role name</summary></key>
 
     <!-- Status widgets -->
     <key name="clock-format" type="s"><default>'%a %-d %b  %H:%M'</default><summary>strftime format of the clock</summary></key>
     <key name="clock-on-right" type="b"><default>true</default><summary>Move the clock to the right end of the bar</summary></key>
-    <key name="show-search-button" type="b"><default>true</default><summary>Show the search button</summary></key>
-    <key name="split-system-indicators" type="b"><default>true</default><summary>Show battery, Wi-Fi, sound and Bluetooth as separate icons</summary></key>
-    <key name="show-battery" type="b"><default>true</default><summary>Show the battery icon</summary></key>
+    <key name="split-system-indicators" type="b"><default>true</default><summary>Show each Quick Settings icon as its own button</summary></key>
     <key name="show-battery-percentage" type="b"><default>false</default><summary>Show the battery percentage</summary></key>
-    <key name="show-wifi" type="b"><default>true</default><summary>Show the Wi-Fi icon</summary></key>
-    <key name="show-sound" type="b"><default>true</default><summary>Show the sound icon</summary></key>
-    <key name="show-bluetooth" type="b"><default>true</default><summary>Show the Bluetooth icon</summary></key>
-    <key name="show-dnd-indicator" type="b"><default>true</default><summary>Show an icon while Do Not Disturb is on</summary></key>
-    <key name="show-now-playing" type="b"><default>true</default><summary>Show Now Playing</summary></key>
-    <key name="show-privacy-indicators" type="b"><default>true</default><summary>Show microphone, camera and screen sharing indicators</summary></key>
-    <key name="show-user-switcher" type="b"><default>false</default><summary>Show the fast user switching menu</summary></key>
   </schema>
 </schemalist>
