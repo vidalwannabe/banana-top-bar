@@ -87,6 +87,10 @@ export class DBusMenuSource extends MenuSource {
         const id = this._dbusId(item);
         if (id === null || this._destroyed)
             return false;
+        // 'opened' first, in parallel with AboutToShow: apps that fill menus
+        // on it (Firefox) start one round trip earlier.
+        this._opened.add(id);
+        this._sendEvent(item, 'opened');
         let needUpdate = false;
         try {
             const reply = await this._call('AboutToShow', new GLib.Variant('(i)', [id]), '(b)');
@@ -96,12 +100,8 @@ export class DBusMenuSource extends MenuSource {
             if (this._destroyed)
                 return false;
         }
-        // Apps fill menus on 'opened' (Firefox: recent history, bookmark
-        // folders, which arrive with placeholder children).
         const node = this._nodes.get(id);
         const empty = !node || node.children.length === 0;
-        this._opened.add(id);
-        this._sendEvent(item, 'opened');
         if (!needUpdate && !(empty && item.type === 'submenu'))
             return false;
         const before = treeSignature(item.children ?? []);
