@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import {ActionsMenuSource} from '../actions.js';
-import {parseMenus, pickPrimaryMenu, embedded, menuLabels} from '../uifile.js';
+import {parseMenus, pickPrimaryMenu, embedded, menuLabels, parseShortcuts, isAccel} from '../uifile.js';
 import {assertEqual, labels, newSessionConnection, until} from './helpers.js';
 
 const UI = `<interface domain="demo"><menu id="tab_menu"><section><item>
@@ -44,6 +44,42 @@ export const tests = {
         source.activate(items[0]);
         source.activate(items[1]);
         assertEqual(sent, ['<Primary>e', '<Control>comma']);
+        source.destroy();
+    },
+
+    shortcutSources() {
+        // .ui shortcuts by action and by shortcuts-window title, and GSettings keys.
+        const s = parseShortcuts(`<interface><object class="GtkShortcutController"><child>
+<object class="GtkShortcut"><property name="trigger">&lt;ctrl&gt;&lt;shift&gt;o|F6</property>
+<property name="action">action(win.tab-overview)</property></object></child></object>
+<object class="GtkShortcutsShortcut"><property name="title" translatable="yes">Set as Background</property>
+<property name="accelerator">&lt;Ctrl&gt;F8</property></object>
+<object class="GtkShortcutsShortcut"><property name="title">Open Tab</property>
+<property name="accelerator">&lt;alt&gt;0...8</property></object></interface>`);
+        assertEqual(s.actions, {'win.tab-overview': '<ctrl><shift>o'});
+        assertEqual(s.titles, {'set as background': '<Ctrl>F8'});
+        assertEqual([isAccel('F11'), isAccel('<ctrl>comma'), isAccel('default'), isAccel('q')],
+            [true, true, false, true]);
+
+        const {menus} = parseMenus(`<interface><menu id="primary_menu">
+<item><attribute name="label">New _Tab</attribute><attribute name="action">win.new-tab</attribute>
+<attribute name="target" type="(ss)">('default','')</attribute></item>
+<item><attribute name="label">Show Open Tabs</attribute><attribute name="action">win.tab-overview</attribute></item>
+<item><attribute name="label">_Set as Background…</attribute><attribute name="action">win.set-background</attribute></item>
+<item><attribute name="label">Radio A</attribute><attribute name="action">win.mode</attribute><attribute name="target">a</attribute></item>
+<item><attribute name="label">Radio B</attribute><attribute name="action">win.mode</attribute><attribute name="target">b</attribute></item>
+<item><attribute name="label">_About</attribute><attribute name="action">win.about</attribute></item>
+</menu></interface>`);
+        const sent = [];
+        const source = new ActionsMenuSource({sendAccel: a => sent.push(a)});
+        source._menu = {domain: null, items: menus[0].items, shortcuts: s,
+            settingsAccels: {'new-tab': '<ctrl><shift>t', 'mode': '<ctrl>m'}};
+        source._rebuild(false);
+        const items = source.getRoot()[0].children;
+        // Radios share one action: a shortcut can't pick a target, so they hide.
+        assertEqual(labels(items), ['New _Tab', 'Show Open Tabs', '_Set as Background…']);
+        items.forEach(i => source.activate(i));
+        assertEqual(sent, ['<ctrl><shift>t', '<ctrl><shift>o', '<Ctrl>F8']);
         source.destroy();
     },
 
