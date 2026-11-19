@@ -40,9 +40,9 @@ export const tests = {
         const source = new ActionsMenuSource({busName: conn.get_unique_name(),
             applicationPath: '/t/app', windowPath: '/t/win'});
         try {
-            await until(() => source.getAppMenu().length === 3, 3000, 'actions loaded');
-            assertEqual(labels(source.getAppMenu()), ['Preferences…', 'Keyboard Shortcuts', 'About']);
-            source.activate(source.getAppMenu()[2]);
+            await until(() => (source.getRoot()[0]?.children ?? []).length === 3, 3000, 'actions loaded');
+            assertEqual(labels((source.getRoot()[0]?.children ?? [])), ['Preferences…', 'Keyboard Shortcuts', 'About']);
+            source.activate((source.getRoot()[0]?.children ?? [])[2]);
             await until(() => ran.includes('about'), 3000, 'about ran');
         } finally {
             source.destroy();
@@ -50,7 +50,7 @@ export const tests = {
             conn.close_sync(null);
         }
         const bad = new ActionsMenuSource({busName: '', applicationPath: 'x'});
-        assertEqual(bad.getAppMenu(), []);
+        assertEqual(bad.getRoot(), []);
         bad.destroy();
     },
 };

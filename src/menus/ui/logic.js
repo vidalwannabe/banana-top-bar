@@ -79,6 +79,10 @@ const SPECIAL = {
         ids: /(^|[.:/_-])(preferences|prefs|settings)$/i,
         labels: /^(preferences|settings|preferencias|configuracoes|configuracion|ajustes|einstellungen|impostazioni|preferenze|instellingen|voorkeuren|installningar|innstillinger|indstillinger|ustawienia|predvolby|nastaveni|asetukset|parametres|настройки|параметры|首选项|设置|設定)$/,
     },
+    newWindow: {
+        ids: /(^|[.:/_-])(new-window|clone-window)$/i,
+        labels: /^(new window|nova janela|nueva ventana)$/,
+    },
 };
 
 // Finds the loaded About/Preferences item (`kind`: 'about' | 'preferences') by

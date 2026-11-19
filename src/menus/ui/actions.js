@@ -139,7 +139,7 @@ export function appMenuActions(state) {
     const actions = [];
     const special = kind => {
         try {
-            return source ? findSpecialItem(root, kind) : null;
+            return source && !source.ownsSpecials ? findSpecialItem(root, kind) : null;
         } catch {
             return null;
         }
@@ -171,7 +171,9 @@ export function appMenuActions(state) {
 
     let canNew = false;
     try {
-        canNew = !!app?.can_open_new_window();
+        // Skipped when the app's own menu already has one.
+        canNew = !!app?.can_open_new_window() &&
+            !(source?.ownsSpecials && findSpecialItem(root, 'newWindow'));
     } catch {}
     if (canNew) {
         actions.push({
