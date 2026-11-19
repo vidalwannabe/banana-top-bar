@@ -6,7 +6,7 @@ import {Debouncer, DEBOUNCE_MS, makeItem, gtkAccelToLabel} from './util.js';
 import {readAppMenu, findDomain, translate} from './uifile.js';
 
 // GTK apps with only a hamburger menu: that menu, read from the app's GtkBuilder
-// files (uifile.js), goes in the app-name menu. Exported actions (org.gtk.Actions)
+// files (uifile.js), becomes the bar's Options menu. Exported actions (org.gtk.Actions)
 // run directly; widget-only ones through their standard GNOME shortcut.
 // Options: connection?, busName, applicationPath?, windowPath?, pid?, appId?, sendAccel?(gtkAccel).
 
@@ -67,8 +67,15 @@ export class ActionsMenuSource extends MenuSource {
             this._loadMenu(params.pid, params.appId);
     }
 
-    getAppMenu() {
-        return this._items;
+    // About/Preferences stay in Options, not copied into the app-name menu.
+    get ownsSpecials() {
+        return true;
+    }
+
+    getRoot() {
+        return this._items.length
+            ? [makeItem({id: 'options', label: 'Options', type: 'submenu', children: this._items})]
+            : [];
     }
 
     activate(item) {
