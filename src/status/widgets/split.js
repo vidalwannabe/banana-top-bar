@@ -12,7 +12,7 @@ import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
 import {InjectionManager, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
-import {CSS_PREFIX, StockStash, Widget, addToPanel, getBoolean, openSettingsPanel} from './util.js';
+import {CSS_PREFIX, StockStash, Widget, addToPanel, openSettingsPanel} from './util.js';
 import {addTooltip} from '../../shared/tooltip.js';
 
 const findToggle = (indicator, className) =>
@@ -21,25 +21,25 @@ const findToggle = (indicator, className) =>
 // `indicator(qs)`: GNOME's indicator actor; `toggle(qs)`: the toggle the menu mirrors.
 const SPECS = [
     {
-        name: 'wifi', key: 'show-wifi', title: () => _('Wi-Fi'),
+        name: 'wifi', title: () => _('Wi-Fi'),
         indicator: qs => qs._network,
         toggle: qs => findToggle(qs._network, 'NMWirelessToggle'),
         panel: 'gnome-wifi-panel.desktop', settingsLabel: () => _('Wi-Fi Settings…'),
     },
     {
-        name: 'bluetooth', key: 'show-bluetooth', title: () => _('Bluetooth'),
+        name: 'bluetooth', title: () => _('Bluetooth'),
         indicator: qs => qs._bluetooth,
         toggle: qs => findToggle(qs._bluetooth, 'BluetoothToggle'),
         panel: 'gnome-bluetooth-panel.desktop', settingsLabel: () => _('Bluetooth Settings…'),
     },
     {
-        name: 'sound', key: 'show-sound', title: () => _('Sound'),
+        name: 'sound', title: () => _('Sound'),
         indicator: qs => qs._volumeOutput,
         volume: true,
         panel: 'gnome-sound-panel.desktop', settingsLabel: () => _('Sound Settings…'),
     },
     {
-        name: 'battery', key: 'show-battery', title: () => _('Battery'),
+        name: 'battery', title: () => _('Battery'),
         indicator: qs => qs._system,
         // GNOME 48 keeps the battery toggle inside the system item.
         toggle: qs => qs._system?._systemItem?.powerToggle ?? null,
@@ -106,8 +106,7 @@ class SplitIcon {
     }
 
     _syncVisible() {
-        const wanted = getBoolean(this._widget.settings, this._spec.key, true);
-        this.button.visible = wanted && this._indicator.visible;
+        this.button.visible = this._indicator.visible;
     }
 
     refreshVisible() {
@@ -374,8 +373,6 @@ export class SplitIndicatorsWidget extends Widget {
         this._others = new Map(); // stock or foreign indicator -> OtherIcon
         this._gone = new Set(); // buttons whose icon was destroyed, to drop
         this._ready = false;
-        for (const spec of SPECS)
-            this.onSetting(spec.key, () => this._sync());
         // The percentage is GNOME's label in the battery icon; our setting mirrors Settings › Power.
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this.onSetting('show-battery-percentage', () => this._syncPercentage(true));
@@ -465,7 +462,6 @@ export class SplitIndicatorsWidget extends Widget {
         if (!this._ready)
             return;
         for (const spec of SPECS) {
-            // A show-* key off hides the icon rather than returning it to Quick Settings.
             const want = !!spec.indicator(this._qs);
             const have = this._icons.get(spec.name);
             have?.refreshVisible();
