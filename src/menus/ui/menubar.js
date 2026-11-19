@@ -126,7 +126,9 @@ class BananaBarButton extends PanelMenu.Button {
         const focus = global.stage.get_key_focus();
         if (focus instanceof St.Entry || focus?.get_parent?.() instanceof St.Entry)
             return Clutter.EVENT_PROPAGATE;
-        const ch = String.fromCodePoint(event.get_key_unicode() || 0);
+        // GJS returns the character as a string (older versions a code point).
+        const u = event.get_key_unicode();
+        const ch = typeof u === 'string' ? u : String.fromCodePoint(u || 0);
         if (!/\p{L}|\p{N}/u.test(ch))
             return Clutter.EVENT_PROPAGATE;
         const items = this.menu._getMenuItems()
@@ -402,8 +404,11 @@ export class MenuBar {
         if (this._destroyed)
             return;
         this._timers.coalesce(`${this._fitName}-prerender`, () => {
+            // Only menus never drawn: a stale one is redrawn when it opens
+            // (a few ms), so apps that change menus often (LibreOffice) do
+            // not cause constant redraws.
             const next = this._appMenus.find(b =>
-                !b.menu.isOpen && b._renderedGeneration !== b.bananaGeneration());
+                !b.menu.isOpen && b._renderedGeneration === undefined);
             if (!next || this._destroyed)
                 return;
             try {
@@ -559,6 +564,12 @@ export class MenuBar {
             const [rx] = right.get_transformed_position();
             const first = right.get_children().find(c => c.visible && c.width > 0);
             edges.push(rx + (first ? first.x : right.width));
+        }
+        // GNOME gives the left box at most half of what the center leaves.
+        if (this._panel && center) {
+            const [px] = this._panel.get_transformed_position();
+            const [, centerWidth] = center.get_preferred_width(-1);
+            edges.push(px + Math.floor((this._panel.width - centerWidth) / 2));
         }
         return edges.length ? Math.min(...edges) : null;
     }

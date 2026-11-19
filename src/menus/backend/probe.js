@@ -11,7 +11,8 @@ import GLib from 'gi://GLib';
 // Safety: read-only D-Bus calls (ListNames, GetConnectionUnixProcessID,
 // Introspect) with timeouts and a cancellable; only processes of the
 // window's app scope (cgroup.procs), only unique connection names, only
-// paths /MenuBar/<n> that implement com.canonical.dbusmenu; hard limits on
+// /MenuBar/<n> or /com/canonical/menu/<n> paths implementing
+// com.canonical.dbusmenu; hard limits on
 // how much is looked at.
 
 const DBUS = ['org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus'];
@@ -56,7 +57,8 @@ function introspect(connection, name, path, cancellable) {
 // `scope` is a cgroup path such as
 // /user.slice/.../app.slice/app-flatpak-net.pcsx2.PCSX2-123.scope.
 // Resolves to {service, path} or null.
-export async function probeMenuInScope(scope, cancellable, connection = Gio.DBus.session) {
+// `pidCache` (name -> pid) spares lookups of names already seen.
+export async function probeMenuInScope(scope, cancellable, pidCache = new Map(), connection = Gio.DBus.session) {
     if (!/\/app-[^/]+\.scope$/.test(scope ?? '') || scope.includes('..'))
         return null;
     const procs = await readText(`/sys/fs/cgroup${scope}/cgroup.procs`, cancellable);
@@ -73,23 +75,35 @@ export async function probeMenuInScope(scope, cancellable, connection = Gio.DBus
         return null;
     }
     const unique = names.filter(n => n.startsWith(':')).slice(0, MAX_NAMES);
-    const owners = await Promise.all(unique.map(name =>
-        call(connection, ...DBUS, 'GetConnectionUnixProcessID', new GLib.Variant('(s)', [name]),
-            '(u)', cancellable).then(([pid]) => [name, pid]).catch(() => [name, 0])));
+    const live = new Set(unique);
+    for (const name of [...pidCache.keys()]) {
+        if (!live.has(name))
+            pidCache.delete(name);
+    }
+    const owners = await Promise.all(unique.map(name => (pidCache.has(name)
+        ? Promise.resolve([name, pidCache.get(name)])
+        : call(connection, ...DBUS, 'GetConnectionUnixProcessID', new GLib.Variant('(s)', [name]),
+            '(u)', cancellable).then(([pid]) => {
+            pidCache.set(name, pid);
+            return [name, pid];
+        }).catch(() => [name, 0]))));
     const candidates = owners.filter(([, pid]) => pids.has(pid)).map(([name]) => name)
         .slice(0, MAX_CANDIDATES);
 
+    // Qt uses /MenuBar/<n>, Firefox and Chromium /com/canonical/menu/<n>.
     for (const name of candidates) {
-        if (cancellable?.is_cancelled())
-            return null;
-        const root = await introspect(connection, name, '/MenuBar', cancellable);
-        const numbers = [...root.matchAll(/<node name="(\d+)"/g)].map(m => parseInt(m[1], 10))
-            .filter(n => Number.isFinite(n)).sort((a, b) => b - a).slice(0, MAX_MENUBARS);
-        for (const n of numbers) {
-            const path = `/MenuBar/${n}`;
-            const xml = await introspect(connection, name, path, cancellable);
-            if (xml.includes(`interface name="${MENU_IFACE}"`))
-                return {service: name, path};
+        for (const base of ['/MenuBar', '/com/canonical/menu']) {
+            if (cancellable?.is_cancelled())
+                return null;
+            const root = await introspect(connection, name, base, cancellable);
+            const numbers = [...root.matchAll(/<node name="([0-9A-Fa-f]+)"/g)].map(m => m[1])
+                .slice(0, MAX_MENUBARS).reverse();
+            for (const n of numbers) {
+                const path = `${base}/${n}`;
+                const xml = await introspect(connection, name, path, cancellable);
+                if (xml.includes(`interface name="${MENU_IFACE}"`))
+                    return {service: name, path};
+            }
         }
     }
     return null;

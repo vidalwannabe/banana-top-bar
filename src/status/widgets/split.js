@@ -244,19 +244,27 @@ class SplitIcon {
             if (!sink || changing)
                 return;
             const max = mixer.get_vol_max_norm();
+            // Our own write-back must not fire: it would echo outside changes
+            // and set a muted sink to 0.
+            changing = true;
             slider.value = sink.is_muted ? 0 : sink.volume / max;
+            changing = false;
         };
+        let muteId = 0;
         const setSink = () => {
-            if (sink && sinkId)
+            if (sink && sinkId) {
                 sink.disconnect(sinkId);
+                sink.disconnect(muteId);
+            }
             sink = mixer.get_default_sink();
             sinkId = sink ? sink.connect('notify::volume', sync) : 0;
+            muteId = sink ? sink.connect('notify::is-muted', sync) : 0;
             item.visible = !!sink;
             sync();
         };
         const mixerId = mixer.connect('default-sink-changed', setSink);
         slider.connect('notify::value', () => {
-            if (!sink)
+            if (!sink || changing)
                 return;
             changing = true;
             const max = mixer.get_vol_max_norm();
@@ -268,8 +276,10 @@ class SplitIcon {
         });
         item.connect('destroy', () => {
             mixer.disconnect(mixerId);
-            if (sink && sinkId)
+            if (sink && sinkId) {
                 sink.disconnect(sinkId);
+                sink.disconnect(muteId);
+            }
         });
         setSink();
         return item;
@@ -334,9 +344,13 @@ class OtherIcon {
             this.onGone?.();
         });
         this._syncVisible();
-        // A stable name (the saved bar order refers to it): the indicator's
-        // class, plus a number if two share it.
-        const base = `qs-${(actor.constructor?.name || 'icon').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}`;
+        // A stable name (saved order and hidden lists refer to it): the Quick
+        // Settings field holding it (_nightLight -> qs-nightlight), else its
+        // class; most stock classes are all named "Indicator".
+        const qs = Main.panel.statusArea.quickSettings;
+        const field = Object.keys(qs ?? {}).find(k => k.startsWith('_') && qs[k] === actor);
+        const label = field ? field.slice(1) : (actor.constructor?.name || 'icon');
+        const base = `qs-${label.replace(/[^A-Za-z0-9]+/g, '-').toLowerCase()}`;
         let name = base;
         for (let n = 2; Main.panel.statusArea[`banana-${name}`]; n++)
             name = `${base}-${n}`;

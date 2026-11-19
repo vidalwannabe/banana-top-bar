@@ -5,6 +5,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -15,6 +16,7 @@ import {addTooltip} from '../../shared/tooltip.js';
 const MPRIS_PREFIX = 'org.mpris.MediaPlayer2.';
 const MPRIS_PATH = '/org/mpris/MediaPlayer2';
 const PLAYER_IFACE = 'org.mpris.MediaPlayer2.Player';
+const ROOT_IFACE = 'org.mpris.MediaPlayer2';
 const PROPS_IFACE = 'org.freedesktop.DBus.Properties';
 const MAX_TITLE_CHARS = 28;
 
@@ -41,6 +43,17 @@ class Player {
                     console.warn('[Banana Top Bar:now-playing]', e.message);
                 }
             });
+        this.canRaise = false;
+        this.desktopEntry = '';
+        Gio.DBus.session.call(busName, MPRIS_PATH, PROPS_IFACE, 'GetAll',
+            new GLib.Variant('(s)', [ROOT_IFACE]), new GLib.VariantType('(a{sv})'),
+            Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
+                try {
+                    const [props] = conn.call_finish(res).deepUnpack();
+                    this.canRaise = !!props.CanRaise?.deepUnpack();
+                    this.desktopEntry = String(props.DesktopEntry?.deepUnpack() ?? '');
+                } catch {}
+            });
         Gio.DBus.session.call(busName, MPRIS_PATH, PROPS_IFACE, 'GetAll',
             new GLib.Variant('(s)', [PLAYER_IFACE]), new GLib.VariantType('(a{sv})'),
             Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
@@ -62,6 +75,24 @@ class Player {
             this.artist = Array.isArray(artist) ? artist.join(', ') : String(artist ?? '');
         }
         this._onChange();
+    }
+
+    // Brings the player to the front: MPRIS Raise, else its desktop app.
+    raise() {
+        const app = this.desktopEntry
+            ? Shell.AppSystem.get_default().lookup_app(`${this.desktopEntry}.desktop`) : null;
+        if (!this.canRaise && app) {
+            app.activate();
+            return;
+        }
+        Gio.DBus.session.call(this.busName, MPRIS_PATH, ROOT_IFACE, 'Raise', null, null,
+            Gio.DBusCallFlags.NONE, 3000, this._cancellable, (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch {
+                    app?.activate();
+                }
+            });
     }
 
     call(method) {
@@ -171,11 +202,16 @@ export class NowPlayingWidget extends Widget {
         const player = this._current();
         if (!player)
             return;
-        const title = new PopupMenu.PopupMenuItem(player.title, {reactive: false, can_focus: false});
+        // Title and artist open the player.
+        const title = new PopupMenu.PopupMenuItem(player.title);
         title.label.add_style_class_name(`${CSS_PREFIX}-now-playing-track`);
+        title.connect('activate', () => player.raise());
         menu.addMenuItem(title);
-        if (player.artist)
-            menu.addMenuItem(new PopupMenu.PopupMenuItem(player.artist, {reactive: false, can_focus: false}));
+        if (player.artist) {
+            const artist = new PopupMenu.PopupMenuItem(player.artist);
+            artist.connect('activate', () => player.raise());
+            menu.addMenuItem(artist);
+        }
 
         const controls = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
         const row = new St.BoxLayout({x_expand: true, x_align: Clutter.ActorAlign.CENTER,

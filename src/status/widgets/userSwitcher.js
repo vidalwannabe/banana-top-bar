@@ -63,9 +63,15 @@ export class UserSwitcherWidget extends Widget {
         }
         if (users.length)
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        // With a single account GNOME has no user switching; the lock screen
+        // is then the login window.
         const login = new PopupMenu.PopupMenuItem(_('Login Window…'));
-        login.setSensitive(actions.canSwitchUser);
-        login.connect('activate', () => actions.activateSwitchUser());
+        login.connect('activate', () => {
+            if (actions.canSwitchUser)
+                actions.activateSwitchUser();
+            else
+                actions.activateLockScreen();
+        });
         menu.addMenuItem(login);
         const settings = new PopupMenu.PopupMenuItem(_('Users Settings…'));
         settings.connect('activate', () => openSettingsPanel('gnome-users-panel.desktop'));

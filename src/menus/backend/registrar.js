@@ -50,6 +50,10 @@ const MAX_WINDOWS = 4096;
 
 const log = makeLogger('menu-backend');
 
+// Registrations outlive a disable/enable cycle (GNOME disables extensions
+// while the screen is locked): Qt apps register only once.
+const kept = new Map(); // xid -> {service, path, pid, cgroup, serial}
+
 export class Registrar extends Signals.EventEmitter {
     constructor(connection = Gio.DBus.session) {
         super();
@@ -77,6 +81,11 @@ export class Registrar extends Signals.EventEmitter {
     }
 
     stop() {
+        if (this._mode === 'server') {
+            kept.clear();
+            for (const [xid, e] of this._entries)
+                kept.set(xid, e);
+        }
         this._cancellable.cancel();
         this._stopServer();
         this._stopClient();
@@ -154,6 +163,14 @@ export class Registrar extends Signals.EventEmitter {
             return;
         this._stopClient();
         this._entries.clear();
+        // Restore registrations from before the last disable; services that
+        // went away meanwhile are dropped by their name watch.
+        for (const [xid, e] of kept) {
+            this._entries.set(xid, e);
+            this._serial = Math.max(this._serial, e.serial);
+            this._watch(e.service);
+        }
+        kept.clear();
         try {
             this._exported = Gio.DBusExportedObject.wrapJSObject(IFACE, this);
             this._exported.export(this._connection, PATH);

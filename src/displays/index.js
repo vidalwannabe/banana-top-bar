@@ -260,8 +260,10 @@ export class DisplaysModule extends BananaModule {
     }
 
     _syncStyle(bar) {
+        // Not the appearance classes: they describe the primary monitor (its
+        // wallpaper, its window) and this bar has no background layer.
         const classes = (Main.panel.get_style_class_name() ?? '')
-            .split(/\s+/).filter(c => c && c !== BAR_CLASS);
+            .split(/\s+/).filter(c => c && c !== BAR_CLASS && !c.startsWith('banana-appearance-'));
         classes.push(BAR_CLASS);
         bar.set_style_class_name(classes.join(' '));
         bar.set_style(Main.panel.get_style());
