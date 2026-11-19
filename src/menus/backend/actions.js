@@ -8,7 +8,7 @@ import {readAppMenu, findDomain, translate} from './uifile.js';
 // GTK apps with only a hamburger menu: that menu, read from the app's GtkBuilder
 // files (uifile.js), becomes the bar's Options menu. Exported actions (org.gtk.Actions)
 // run directly; widget-only ones through their standard GNOME shortcut.
-// Options: connection?, busName, applicationPath?, windowPath?, pid?, appId?, sendAccel?(gtkAccel).
+// Options: connection?, busName, applicationPath?, windowPath?, readMenu?, appId?, sendAccel?(gtkAccel).
 
 // Standard GNOME shortcuts by action name, for actions that aren't exported.
 const STANDARD_ACCELS = {
@@ -39,7 +39,62 @@ export const KNOWN_ACTIONS = [
 
 // Parsed menus per process: windows of one app share them.
 const menuCache = new Map(); // pid -> Promise<{domain, items} | null>
-const MAX_CACHE = 16;
+const menuResults = new Map(); // pid -> {domain, items} | null, once read
+const MAX_CACHE = 32;
+
+const busPids = new Map(); // unique bus name -> pid
+
+// The process owning `busName` (window pids can be wrong, e.g. Nautilus reports the Shell's).
+export function pidForBus(busName, connection = Gio.DBus.session) {
+    if (busPids.has(busName))
+        return Promise.resolve(busPids.get(busName));
+    return new Promise(resolve => {
+        connection.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'GetConnectionUnixProcessID', new GLib.Variant('(s)', [busName]),
+            new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 1000, null, (c, res) => {
+                let pid = 0;
+                try {
+                    [pid] = c.call_finish(res).deepUnpack();
+                } catch {}
+                if (busPids.size > MAX_CACHE * 4)
+                    busPids.clear();
+                busPids.set(busName, pid);
+                resolve(pid);
+            });
+    });
+}
+
+// Reads the app's hamburger menu once per app; call early so menus show at once.
+export async function prefetchForBus(busName, appId, connection) {
+    const pid = await pidForBus(busName, connection);
+    return pid > 0 ? prefetchMenu(pid, appId) : null;
+}
+
+export function prefetchMenu(pid, appId) {
+    let promise = menuCache.get(pid);
+    if (promise)
+        return promise;
+    promise = readAppMenu(pid, null).then(menu => {
+        if (menu) {
+            let exe = null;
+            try {
+                exe = GLib.path_get_basename(GLib.file_read_link(`/proc/${pid}/exe`));
+            } catch {}
+            menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId], pid);
+        }
+        return menu;
+    }).catch(() => null).then(menu => {
+        menuResults.set(pid, menu);
+        return menu;
+    });
+    menuCache.set(pid, promise);
+    if (menuCache.size > MAX_CACHE) {
+        const old = menuCache.keys().next().value;
+        menuCache.delete(old);
+        menuResults.delete(old);
+    }
+    return promise;
+}
 
 const log = makeLogger('menu-backend');
 
@@ -62,9 +117,15 @@ export class ActionsMenuSource extends MenuSource {
         } catch (e) {
             log.error('ActionsMenuSource', e);
         }
+        const pid = busPids.get(params.busName);
+        this._menuDone = !params.readMenu;
+        if (pid !== undefined && menuResults.has(pid)) {
+            this._menu = menuResults.get(pid);
+            this._menuDone = true;
+        }
         this._rebuild(false);
-        if (params.pid > 0)
-            this._loadMenu(params.pid, params.appId);
+        if (!this._menuDone)
+            this._loadMenu(params.busName, params.appId);
     }
 
     // About/Preferences stay in Options, not copied into the app-name menu.
@@ -106,31 +167,19 @@ export class ActionsMenuSource extends MenuSource {
         this._items = [];
     }
 
-    async _loadMenu(pid, appId) {
-        let promise = menuCache.get(pid);
-        if (!promise) {
-            promise = readAppMenu(pid, null).then(menu => {
-                if (menu) {
-                    const exe = (() => {
-                        try {
-                            return GLib.path_get_basename(GLib.file_read_link(`/proc/${pid}/exe`));
-                        } catch {
-                            return null;
-                        }
-                    })();
-                    menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId], pid);
-                }
-                return menu;
-            }).catch(() => null);
-            menuCache.set(pid, promise);
-            if (menuCache.size > MAX_CACHE)
-                menuCache.delete(menuCache.keys().next().value);
-        }
-        const menu = await promise;
-        if (this._destroyed || !menu)
+    // Ready once the menu file was read and the actions arrived; the bar waits for it.
+    isReady() {
+        return this._menuDone && (this._actionsSeen || !Object.keys(this._groups).length);
+    }
+
+    async _loadMenu(busName, appId) {
+        const menu = Gio.dbus_is_unique_name(busName ?? '')
+            ? await prefetchForBus(busName, appId, this._connection) : null;
+        if (this._destroyed)
             return;
         this._menu = menu;
-        this._rebuild(true);
+        this._menuDone = true;
+        this._rebuild(true, true);
     }
 
     _addGroup(prefix, busName, path) {
@@ -140,8 +189,10 @@ export class ActionsMenuSource extends MenuSource {
         for (const signal of ['action-added', 'action-removed',
             'action-enabled-changed', 'action-state-changed']) {
             this._handlers.push([group, group.connect(signal, () => {
-                if (!this._destroyed)
-                    this._debouncer.schedule();
+                if (this._destroyed)
+                    return;
+                this._actionsArrived = true;
+                this._debouncer.schedule();
             })]);
         }
         this._groups[prefix] = group;
@@ -160,9 +211,13 @@ export class ActionsMenuSource extends MenuSource {
         return null;
     }
 
-    _rebuild(emit) {
+    _rebuild(emit, force = false) {
         if (this._destroyed)
             return;
+        if (this._actionsArrived && !this._actionsSeen) {
+            this._actionsSeen = true;
+            force = true;
+        }
         const targets = new Map();
         const items = this._menu
             ? this._fromMenu(this._menu.items, 'ui', targets, new Set())
@@ -170,7 +225,7 @@ export class ActionsMenuSource extends MenuSource {
         const before = signature(this._items);
         this._items = tidy(items);
         this._targets = targets;
-        if (emit && signature(this._items) !== before)
+        if (emit && (force || signature(this._items) !== before))
             this.emit('changed');
     }
 

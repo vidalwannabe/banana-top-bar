@@ -13,6 +13,9 @@ import {Timers} from './timers.js';
 // menubar.js). BANANA_FAKE_MENUS=1 in the Shell's environment fakes every window's menu.
 
 const SOURCE_CHANGED_DELAY_MS = 150;
+// How long the bar keeps the old app's menus while the new source loads,
+// so everything switches at once.
+const READY_WAIT_MS = 300;
 // While a bar menu is open, state changes retry after this, so it doesn't vanish.
 const BUSY_RETRY_MS = 300;
 const SETTINGS = [
@@ -154,7 +157,19 @@ export class GlobalMenuModule extends BananaModule {
         } catch (e) {
             this.log.error('looking up the window menu failed:', e);
         }
+        const fresh = source !== this._source;
         this._setSource(source);
+        if (fresh && source?.isReady?.() === false) {
+            const ready = source.connect('changed', () => {
+                if (!source.isReady())
+                    return;
+                source.disconnect(ready);
+                if (this._source === source)
+                    this._push(false);
+            });
+            this._timers.debounce('source-ready', READY_WAIT_MS, () => this._push(false));
+            return;
+        }
         this._push(false);
     }
 

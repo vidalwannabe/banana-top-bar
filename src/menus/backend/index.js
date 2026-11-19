@@ -4,7 +4,7 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
-import {ActionsMenuSource} from './actions.js';
+import {ActionsMenuSource, prefetchForBus} from './actions.js';
 import {sendAccel, dropKeyboard} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
@@ -62,6 +62,23 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
         this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
         this._registrar.start();
+        // Reads hamburger menus ahead, so switching apps shows them at once.
+        this._createdId = global.display.connect('window-created', (_d, w) => {
+            const id = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
+                this._probeTimers?.delete(id);
+                this._prefetch(w);
+                return GLib.SOURCE_REMOVE;
+            });
+            this._probeTimers.add(id);
+        });
+        global.display.list_all_windows().forEach(w => this._prefetch(w));
+    }
+
+    _prefetch(window) {
+        try {
+            if (this._enabled && window.gtk_unique_bus_name && !window.gtk_menubar_object_path)
+                prefetchForBus(window.gtk_unique_bus_name, window.gtk_application_id || null);
+        } catch {}
     }
 
     disable() {
@@ -70,6 +87,7 @@ export class MenuBackend extends Signals.EventEmitter {
         this._enabled = false;
         this._cancellable?.cancel();
         this._cancellable = null;
+        global.display.disconnect(this._createdId);
         for (const id of this._probeTimers ?? [])
             GLib.source_remove(id);
         this._probeTimers = null;
@@ -157,7 +175,7 @@ export class MenuBackend extends Signals.EventEmitter {
                     busName: window.gtk_unique_bus_name,
                     applicationPath: window.gtk_application_object_path || null,
                     windowPath: window.gtk_window_object_path || null,
-                    pid: window.get_pid(),
+                    readMenu: true,
                     appId: window.gtk_application_id || null,
                     sendAccel,
                 });
