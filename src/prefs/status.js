@@ -58,10 +58,11 @@ function roleName(role) {
 /** Rows for status-known items in display order: a switch (status-hidden) and move buttons. */
 class StatusItems {
     #ctx;
-    #rows = [];
+    // Role -> {row, up, down}; rows stay put across moves (see #rebuild).
+    #rows = new Map();
+    #order = [];
     #switches = new Map();
-    // After a move, the role and button to focus once the list is rebuilt.
-    #focus = null;
+    #list;
 
     constructor(ctx) {
         this.#ctx = ctx;
@@ -76,6 +77,11 @@ class StatusItems {
               'You can also hold Alt and drag items in the bar to reorder them, or Alt + right click one to hide it.'),
             'enable-status-tray');
         this.group.header_suffix = reset;
+        // Our own list, sorted in place: moving a row never destroys the focused
+        // button, so the page doesn't scroll away and back.
+        this.#list = new Gtk.ListBox({selection_mode: Gtk.SelectionMode.NONE, css_classes: ['boxed-list']});
+        this.#list.set_sort_func((a, b) => this.#indexOf(a) - this.#indexOf(b));
+        this.group.add(this.#list);
 
         this.#rebuild();
         // The Shell side appends new roles as they appear.
@@ -84,57 +90,62 @@ class StatusItems {
         ctx.onSetting('status-hidden', () => this.#syncSwitches());
     }
 
+    #indexOf(row) {
+        const i = this.#order.indexOf(row._bananaRole);
+        return i < 0 ? this.#order.length : i;
+    }
+
     #rebuild() {
-        for (const row of this.#rows)
-            this.group.remove(row);
-        this.#rows = [];
-        this.#switches.clear();
-
         const order = this.#displayOrder();
-        if (!order.length) {
-            const empty = new Adw.ActionRow({
-                title: _('No Items Yet'),
-                subtitle: _('Items appear here after the extension places them in the bar.'),
-            });
-            this.group.add(empty);
-            this.#rows.push(empty);
-            return;
+        const same = order.length === this.#rows.size && order.every(r => this.#rows.has(r));
+        if (!same) {
+            this.#list.remove_all();
+            this.#rows.clear();
+            this.#switches.clear();
+            if (!order.length) {
+                this.#list.append(new Adw.ActionRow({
+                    title: _('No Items Yet'),
+                    subtitle: _('Items appear here after the extension places them in the bar.'),
+                }));
+            }
+            for (const role of order)
+                this.#rows.set(role, this.#makeRow(role));
+            for (const {row} of this.#rows.values())
+                this.#list.append(row);
+            this.#syncSwitches();
         }
-
+        this.#order = order;
+        this.#list.invalidate_sort();
         order.forEach((role, i) => {
-            const row = new Adw.ActionRow({
-                title: GLib.markup_escape_text(roleName(role), -1),
-                subtitle: GLib.markup_escape_text(role, -1),
-            });
-            const up = iconButton('go-up-symbolic', _('Move left'), () => this.#move(role, -1, 'up'));
-            const down = iconButton('go-down-symbolic', _('Move right'), () => this.#move(role, 1, 'down'));
+            const {up, down} = this.#rows.get(role);
             up.sensitive = i > 0;
             down.sensitive = i < order.length - 1;
-
-            const toggle = new Gtk.Switch({valign: Gtk.Align.CENTER});
-            if (ALWAYS_SHOWN.has(role)) {
-                toggle.active = true;
-                toggle.sensitive = false;
-                toggle.tooltip_text = _('Always shown');
-            } else {
-                this.#switches.set(role, toggle);
-                toggle.connect('notify::active', () => this.#setShown(role, toggle.active));
-            }
-
-            row.add_suffix(up);
-            row.add_suffix(down);
-            row.add_suffix(toggle);
-            row.activatable_widget = toggle;
-            this.group.add(row);
-            this.#rows.push(row);
-
-            if (this.#focus?.role === role) {
-                const want = this.#focus.button === 'up' ? up : down;
-                (want.sensitive ? want : up.sensitive ? up : down).grab_focus();
-            }
         });
-        this.#focus = null;
-        this.#syncSwitches();
+    }
+
+    #makeRow(role) {
+        const row = new Adw.ActionRow({
+            title: GLib.markup_escape_text(roleName(role), -1),
+            subtitle: GLib.markup_escape_text(role, -1),
+        });
+        row._bananaRole = role;
+        const up = iconButton('go-up-symbolic', _('Move left'), () => this.#move(role, -1));
+        const down = iconButton('go-down-symbolic', _('Move right'), () => this.#move(role, 1));
+
+        const toggle = new Gtk.Switch({valign: Gtk.Align.CENTER});
+        if (ALWAYS_SHOWN.has(role)) {
+            toggle.active = true;
+            toggle.sensitive = false;
+            toggle.tooltip_text = _('Always shown');
+        } else {
+            this.#switches.set(role, toggle);
+            toggle.connect('notify::active', () => this.#setShown(role, toggle.active));
+        }
+        row.add_suffix(up);
+        row.add_suffix(down);
+        row.add_suffix(toggle);
+        row.activatable_widget = toggle;
+        return {row, up, down};
     }
 
     #syncSwitches() {
@@ -169,7 +180,7 @@ class StatusItems {
         return all;
     }
 
-    #move(role, delta, button) {
+    #move(role, delta) {
         const {settings} = this.#ctx;
         // Moving an item makes the whole shown order the user's order.
         const order = this.#displayOrder();
@@ -178,8 +189,11 @@ class StatusItems {
         if (from < 0 || to < 0 || to >= order.length)
             return;
         [order[from], order[to]] = [order[to], order[from]];
-        this.#focus = {role, button};
         settings.set_strv('status-order', order);
+        // At an end the button just pressed turns insensitive: keep focus on the row.
+        const {row, up, down} = this.#rows.get(role) ?? {};
+        if (row && !(delta < 0 ? up : down).sensitive)
+            (delta < 0 ? down : up).grab_focus();
     }
 }
 
