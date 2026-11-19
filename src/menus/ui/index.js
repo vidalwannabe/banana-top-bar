@@ -8,6 +8,7 @@ import {MenuBackend} from '../backend/index.js';
 import {FakeMenuSource} from './fakeSource.js';
 import {MenuBar} from './menubar.js';
 import {Timers} from './timers.js';
+import {HoverSwitch} from './hoverSwitch.js';
 
 // Global menu bar: the focused app's name and menus in the left box (bar in
 // menubar.js). BANANA_FAKE_MENUS=1 in the Shell's environment fakes every window's menu.
@@ -33,6 +34,7 @@ export class GlobalMenuModule extends BananaModule {
         this._sourceId = 0;
         this._bars = new Set();
         this._state = {app: null, window: null, source: null, root: []};
+        this._hoverSwitch = new HoverSwitch(this.settings);
 
         this._primary = this._makeBar(Main.panel.menuManager, Main.panel);
         Main.panel._leftBox.insert_child_at_index(this._primary.actor, this._insertIndex());
@@ -91,6 +93,8 @@ export class GlobalMenuModule extends BananaModule {
         this._keys = [];
         super.disable();
         this._timers.clear();
+        this._hoverSwitch.destroy();
+        this._hoverSwitch = null;
         this._setSource(null);
         for (const bar of [...this._bars])
             bar.destroy();
@@ -113,6 +117,7 @@ export class GlobalMenuModule extends BananaModule {
     }
 
     _makeBar(manager, panel) {
+        this._hoverSwitch.add(manager);
         const bar = new MenuBar({settings: this.settings, manager, panel, timers: this._timers});
         this._bars.add(bar);
         bar.actor.connect('destroy', () => this._bars.delete(bar));

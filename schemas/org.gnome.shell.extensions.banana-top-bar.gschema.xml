@@ -58,6 +58,7 @@
     <key name="show-window-menu" type="b"><default>true</default><summary>Show the Window menu</summary></key>
     <key name="show-help-search" type="b"><default>true</default><summary>Show the menu search in the Help menu</summary></key>
     <key name="show-desktop-menu" type="b"><default>true</default><summary>Show a desktop menu when no window has focus</summary></key>
+    <key name="menus-switch-on-hover" type="b"><default>true</default><summary>While a bar menu is open, open another one by pointing at it</summary></key>
     <key name="collapse-menus-on-overflow" type="b"><default>true</default><summary>Collapse app menus when the bar runs out of space</summary></key>
     <key name="menubar-shortcut" type="as"><default>[]</default><summary>Open the first app menu (off by default: F10 belongs to apps such as terminals and IDEs)</summary></key>
     <key name="focus-menubar-shortcut" type="as"><default>['&lt;Control&gt;F2']</default><summary>Move keyboard focus to the bar</summary></key>
