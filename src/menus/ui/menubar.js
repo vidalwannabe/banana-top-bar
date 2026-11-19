@@ -213,7 +213,8 @@ export class MenuBar {
     }
 
     _signatureOf(state) {
-        const menus = topLevelItems(state.root).map(i => `${i.id}\u0001${i.label}`).join('\u0002');
+        // Labels, not ids: some apps (Firefox) renumber items on every update.
+        const menus = topLevelItems(state.root).map(i => i.label).join('\u0002');
         return [
             state.window ? 'w' : 'd',
             appName(state.app, state.window),
@@ -271,6 +272,7 @@ export class MenuBar {
 
         // 2. The app's own menus; Help is kept for the end.
         const tops = desktop ? [] : topLevelItems(state.root);
+        this._labels = new Map(tops.map(i => [i.id, i.label]));
         const helpIndex = findHelpIndex(tops);
         const helpItem = helpIndex >= 0 ? tops[helpIndex] : null;
         // The app's own Window menu gets the built-in actions instead of a second Window menu.
@@ -329,9 +331,15 @@ export class MenuBar {
         this._queueFit();
     }
 
-    // Looked up by id: getRoot() returns new objects after each 'changed'.
+    // By id, else by the label it had when the bar was built (Firefox
+    // renumbers its items on every update).
     _itemById(id) {
-        return topLevelItems(this._state.root).find(i => i.id === id) ?? null;
+        const tops = topLevelItems(this._state.root);
+        const byId = tops.find(i => i.id === id);
+        if (byId)
+            return byId;
+        const label = this._labels?.get(id);
+        return label === undefined ? null : tops.find(i => i.label === label) ?? null;
     }
 
     _closed(id) {
@@ -363,7 +371,8 @@ export class MenuBar {
         if (!item)
             return '';
         const walk = (it, depth) => {
-            let out = `${it.type}|${it.label}|${it.enabled !== false}|${it.visible !== false}|${it.toggle ?? ''}|${it.toggled ? 1 : 0}|${it.accel ?? ''}`;
+            // Ids too: clicks go to the id drawn, and Firefox renumbers.
+            let out = `${it.id}|${it.type}|${it.label}|${it.enabled !== false}|${it.visible !== false}|${it.toggle ?? ''}|${it.toggled ? 1 : 0}|${it.accel ?? ''}`;
             if (depth < 3 && it.children?.length)
                 out += `[${it.children.map(c => walk(c, depth + 1)).join(';')}]`;
             return out;

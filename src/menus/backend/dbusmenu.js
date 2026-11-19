@@ -96,15 +96,12 @@ export class DBusMenuSource extends MenuSource {
             if (this._destroyed)
                 return false;
         }
-        // Apps that fill menus lazily do it on 'opened'. Only send it for an
-        // empty submenu: Firefox shows its own in-window menu bar for every
-        // menu it is told is open.
+        // Apps fill menus on 'opened' (Firefox: recent history, bookmark
+        // folders, which arrive with placeholder children).
         const node = this._nodes.get(id);
         const empty = !node || node.children.length === 0;
-        if (empty) {
-            this._opened.add(id);
-            this._sendEvent(item, 'opened');
-        }
+        this._opened.add(id);
+        this._sendEvent(item, 'opened');
         if (!needUpdate && !(empty && item.type === 'submenu'))
             return false;
         const before = treeSignature(item.children ?? []);
