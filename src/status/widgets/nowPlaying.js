@@ -144,6 +144,10 @@ export class NowPlayingWidget extends Widget {
     enable() {
         this._players = new Map();
         this._button = new NowPlayingButton();
+        // The panel may destroy it first (session mode changes): forget it then.
+        this._button.connect('destroy', () => {
+            this._button = null;
+        });
         this._button.hide();
         addTooltip(this._button, () => {
             const p = this._current();

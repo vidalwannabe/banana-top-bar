@@ -87,22 +87,35 @@ export class StockStash {
             return;
         const children = parent.get_children();
         const index = children.indexOf(actor);
-        this._entries.push({
+        const entry = {
             actor,
             parent,
             index,
             prev: children[index - 1] ?? null,
             next: children[index + 1] ?? null,
-        });
+        };
+        // Its owner may destroy it while stashed (another extension disabling).
+        entry.destroyId = actor.connect('destroy', () => this._drop(entry));
+        this._entries.push(entry);
         parent.remove_child(actor);
     }
 
     restore(actor) {
-        const i = this._entries.findIndex(e => e.actor === actor);
+        const entry = this._entries.find(e => e.actor === actor);
+        if (entry && this._drop(entry))
+            this._put(entry);
+    }
+
+    // Removes an entry and its destroy handler; false if it was gone already.
+    _drop(entry) {
+        const i = this._entries.indexOf(entry);
         if (i < 0)
-            return;
-        const [entry] = this._entries.splice(i, 1);
-        this._put(entry);
+            return false;
+        this._entries.splice(i, 1);
+        try {
+            entry.actor.disconnect(entry.destroyId);
+        } catch {}
+        return true;
     }
 
     // Detaches stashed actors someone put back (e.g. the Panel after a session mode update).
@@ -114,15 +127,18 @@ export class StockStash {
             } catch {}
             if (!parent)
                 continue;
-            this._entries.splice(this._entries.indexOf(entry), 1);
+            this._drop(entry);
             this.detach(entry.actor);
         }
     }
 
     // Puts everything back, last detached first, so saved siblings exist.
     restoreAll() {
-        while (this._entries.length > 0)
-            this._put(this._entries.pop());
+        while (this._entries.length > 0) {
+            const entry = this._entries[this._entries.length - 1];
+            this._drop(entry);
+            this._put(entry);
+        }
     }
 
     _put({actor, parent, index, prev, next}) {
