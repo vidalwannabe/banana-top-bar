@@ -1,8 +1,11 @@
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
 import {Registrar, readCgroup} from './registrar.js';
+import {probeMenuInScope} from './probe.js';
 
 // Finds the exported menu bar of each window. See ARCHITECTURE.md.
 //   getMenuForWindow(metaWindow) -> MenuSource | null
@@ -25,6 +28,8 @@ const GTK_PROPS = [
 ];
 // How far up the transient-for chain a dialog looks for a menu.
 const MAX_TRANSIENT_DEPTH = 4;
+// A second look for an unregistered menu, for apps that publish it late.
+const PROBE_RETRY_MS = 3000;
 
 const log = makeLogger('menu-backend');
 
@@ -44,15 +49,24 @@ export class MenuBackend extends Signals.EventEmitter {
         super();
         this._cache = new Map(); // Meta.Window -> {source, key, ids}
         this._cgroups = new WeakMap(); // Meta.Window -> systemd scope or null
+        this._probes = new WeakMap(); // Meta.Window -> {result, tries}
         this._registrar = null;
         this._displayId = 0;
         this._enabled = false;
+        this._cancellable?.cancel();
+        this._cancellable = null;
+        for (const id of this._probeTimers ?? [])
+            GLib.source_remove(id);
+        this._probeTimers = null;
     }
 
     enable() {
         if (this._enabled)
             return;
         this._enabled = true;
+        this._cancellable = new Gio.Cancellable();
+        this._probes = new WeakMap();
+        this._probeTimers = new Set();
         this._registrar = new Registrar();
         this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
         this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
@@ -156,17 +170,58 @@ export class MenuBackend extends Signals.EventEmitter {
                     if (!this._enabled)
                         return;
                     this._cgroups.set(window, cg);
-                    if (cg && this._registrar?.lookupByCgroup(cg)) {
+                    // Look again with the scope known: a registered menu of
+                    // the scope, or else the probe for an unregistered one.
+                    if (cg) {
                         this._forget(window, false);
                         this.emit('menu-changed', window);
                     }
                 });
                 return null;
             }
-            return this._registrar?.lookupByCgroup?.(cgroup) ?? null;
+            const byScope = this._registrar?.lookupByCgroup?.(cgroup);
+            if (byScope)
+                return byScope;
+            // Last resort: a menu the app published but never registered.
+            return this._probedMenu(window, cgroup);
         } catch {
             return null;
         }
+    }
+
+    // Looks once (and once more a bit later) for an unregistered menu in the
+    // window's app scope; see probe.js.
+    _probedMenu(window, cgroup) {
+        if (!cgroup)
+            return null;
+        const state = this._probes.get(window);
+        if (state?.result)
+            return state.result;
+        if (state)
+            return null;
+        const probe = {result: null, tries: 0};
+        this._probes.set(window, probe);
+        const run = () => {
+            probe.tries++;
+            probeMenuInScope(cgroup, this._cancellable).then(found => {
+                if (!this._enabled || this._probes.get(window) !== probe)
+                    return;
+                if (found) {
+                    probe.result = found;
+                    this._forget(window, false);
+                    this.emit('menu-changed', window);
+                } else if (probe.tries < 2) {
+                    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROBE_RETRY_MS, () => {
+                        this._probeTimers.delete(id);
+                        run();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    this._probeTimers.add(id);
+                }
+            }).catch(() => {});
+        };
+        run();
+        return null;
     }
 
     _track(window, entry) {
