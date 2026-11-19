@@ -4,11 +4,14 @@ import {MenuSource} from '../model.js';
 import {makeLogger} from '../../shared/log.js';
 import {Debouncer, DEBOUNCE_MS, makeItem, gtkAccelToLabel} from './util.js';
 import {readAppMenu, findDomain, menuLabels, translate} from './uifile.js';
+import {readCgroup} from './registrar.js';
 
 // GTK apps with only a hamburger menu: that menu, read from the app's GtkBuilder
 // files (uifile.js), becomes the bar's Options menu. Exported actions (org.gtk.Actions)
-// run directly; widget-only ones through their standard GNOME shortcut.
-// Options: connection?, busName, applicationPath?, windowPath?, readMenu?, appId?, sendAccel?(gtkAccel).
+// run directly; others through the item's accel or the standard GNOME shortcut.
+// Apps without GtkApplication (no bus name) give `pid`: shortcuts only.
+// Options: connection?, busName, applicationPath?, windowPath?, readMenu?, appId?,
+// windowPid?, pid? (no bus name), sendAccel?(gtkAccel).
 
 // Standard GNOME shortcuts by action name, for actions that aren't exported.
 const STANDARD_ACCELS = {
@@ -42,31 +45,87 @@ const menuCache = new Map(); // pid -> Promise<{domain, items} | null>
 const menuResults = new Map(); // pid -> {domain, items} | null, once read
 const MAX_CACHE = 32;
 
-const busPids = new Map(); // unique bus name -> pid
+const busPids = new Map(); // unique bus name -> app pid
 
-// The process owning `busName` (window pids can be wrong, e.g. Nautilus reports the Shell's).
-export function pidForBus(busName, connection = Gio.DBus.session) {
-    if (busPids.has(busName))
-        return Promise.resolve(busPids.get(busName));
+// Sandbox helpers that own a Flatpak app's bus name in its place.
+const HELPERS = new Set(['xdg-dbus-proxy', 'bwrap']);
+const SHELL_PID = new Gio.Credentials().get_unix_pid();
+const MAX_SCOPE_PIDS = 64;
+
+function processName(pid) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(`/proc/${pid}/comm`);
+        return ok ? new TextDecoder().decode(bytes).trim() : null;
+    } catch {
+        return null;
+    }
+}
+
+const isApp = pid => pid > 0 && pid !== SHELL_PID && !HELPERS.has(processName(pid));
+
+const gtkPids = new Map(); // pid -> bool
+
+// Whether the process runs GTK 3 or 4 (for windows without GtkApplication).
+export function isGtkProcess(pid) {
+    if (!isApp(pid))
+        return false;
+    if (!gtkPids.has(pid)) {
+        if (gtkPids.size > MAX_CACHE * 4)
+            gtkPids.clear();
+        gtkPids.set(pid, /\/libgtk-[34]\.so/.test(readText(`/proc/${pid}/maps`) ?? ''));
+    }
+    return gtkPids.get(pid);
+}
+
+function busOwnerPid(busName, connection) {
     return new Promise(resolve => {
         connection.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
             'GetConnectionUnixProcessID', new GLib.Variant('(s)', [busName]),
             new GLib.VariantType('(u)'), Gio.DBusCallFlags.NONE, 1000, null, (c, res) => {
-                let pid = 0;
                 try {
-                    [pid] = c.call_finish(res).deepUnpack();
-                } catch {}
-                if (busPids.size > MAX_CACHE * 4)
-                    busPids.clear();
-                busPids.set(busName, pid);
-                resolve(pid);
+                    resolve(c.call_finish(res).deepUnpack()[0]);
+                } catch {
+                    resolve(0);
+                }
             });
     });
 }
 
+// The app process behind `busName`: its owner, unless that is a Flatpak proxy;
+// then the window's pid, else the first app process in the proxy's systemd scope.
+// (Window pids alone can be wrong: Nautilus reports the Shell's.)
+export async function pidForBus(busName, connection = Gio.DBus.session, windowPid = 0) {
+    if (busPids.has(busName))
+        return busPids.get(busName);
+    let pid = await busOwnerPid(busName, connection);
+    if (pid > 0 && !isApp(pid)) {
+        if (isApp(windowPid)) {
+            pid = windowPid;
+        } else {
+            const scope = await readCgroup(pid);
+            const procs = scope ? readText(`/sys/fs/cgroup${scope}/cgroup.procs`) : null;
+            pid = (procs ?? '').split('\n').map(Number).filter(n => n > 0)
+                .slice(0, MAX_SCOPE_PIDS).find(isApp) ?? pid;
+        }
+    }
+    if (busPids.size > MAX_CACHE * 4)
+        busPids.clear();
+    busPids.set(busName, pid);
+    return pid;
+}
+
+function readText(path) {
+    try {
+        const [ok, bytes] = GLib.file_get_contents(path);
+        return ok ? new TextDecoder().decode(bytes) : null;
+    } catch {
+        return null;
+    }
+}
+
 // Reads the app's hamburger menu once per app; call early so menus show at once.
-export async function prefetchForBus(busName, appId, connection) {
-    const pid = await pidForBus(busName, connection);
+export async function prefetchForBus(busName, appId, connection, windowPid = 0) {
+    const pid = await pidForBus(busName, connection, windowPid);
     return pid > 0 ? prefetchMenu(pid, appId) : null;
 }
 
@@ -118,15 +177,17 @@ export class ActionsMenuSource extends MenuSource {
         } catch (e) {
             log.error('ActionsMenuSource', e);
         }
-        const pid = busPids.get(params.busName);
+        const pid = params.busName ? busPids.get(params.busName) : params.pid;
         this._menuDone = !params.readMenu;
         if (pid !== undefined && menuResults.has(pid)) {
             this._menu = menuResults.get(pid);
             this._menuDone = true;
         }
         this._rebuild(false);
-        if (!this._menuDone)
-            this._loadMenu(params.busName, params.appId);
+        if (!this._menuDone && !params.busName && params.pid > 0)
+            this._loadMenuForPid(params.pid, params.appId);
+        else if (!this._menuDone)
+            this._loadMenu(params.busName, params.appId, params.windowPid ?? 0);
     }
 
     // About/Preferences stay in Options, not copied into the app-name menu.
@@ -173,9 +234,18 @@ export class ActionsMenuSource extends MenuSource {
         return this._menuDone && (this._actionsSeen || !Object.keys(this._groups).length);
     }
 
-    async _loadMenu(busName, appId) {
+    async _loadMenu(busName, appId, windowPid) {
         const menu = Gio.dbus_is_unique_name(busName ?? '')
-            ? await prefetchForBus(busName, appId, this._connection) : null;
+            ? await prefetchForBus(busName, appId, this._connection, windowPid) : null;
+        if (this._destroyed)
+            return;
+        this._menu = menu;
+        this._menuDone = true;
+        this._rebuild(true, true);
+    }
+
+    async _loadMenuForPid(pid, appId) {
+        const menu = await prefetchMenu(pid, appId);
         if (this._destroyed)
             return;
         this._menu = menu;
@@ -271,6 +341,10 @@ export class ActionsMenuSource extends MenuSource {
     }
 
     _item(id, label, entry, targets, accels) {
+        const name = entry.action?.slice(entry.action.indexOf('.') + 1);
+        // The app menu has Quit already.
+        if (name === 'quit')
+            return null;
         const e = this._exported(entry.action);
         if (e) {
             let target = null;
@@ -288,14 +362,15 @@ export class ActionsMenuSource extends MenuSource {
             const enabled = e.group.get_action_enabled(e.name);
             if (!enabled && entry.hiddenWhen === 'action-disabled')
                 return null;
-            const item = makeItem({id, label, action: entry.action, enabled});
+            const item = makeItem({id, label, action: entry.action, enabled,
+                accel: gtkAccelToLabel(entry.accel)});
             applyState(item, e.group.get_action_state(e.name), target);
             targets.set(id, {group: e.group, name: e.name, target});
             return item;
         }
         if (entry.hiddenWhen === 'action-missing' || entry.target !== null || !this._sendAccel)
             return null;
-        const accel = STANDARD_ACCELS[entry.action?.slice(entry.action.indexOf('.') + 1)];
+        const accel = entry.accel || STANDARD_ACCELS[name];
         if (!accel || accels.has(accel))
             return null;
         accels.add(accel);

@@ -4,7 +4,7 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
-import {ActionsMenuSource, prefetchForBus} from './actions.js';
+import {ActionsMenuSource, prefetchForBus, isGtkProcess} from './actions.js';
 import {sendAccel, dropKeyboard} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
@@ -77,7 +77,8 @@ export class MenuBackend extends Signals.EventEmitter {
     _prefetch(window) {
         try {
             if (this._enabled && window.gtk_unique_bus_name && !window.gtk_menubar_object_path)
-                prefetchForBus(window.gtk_unique_bus_name, window.gtk_application_id || null);
+                prefetchForBus(window.gtk_unique_bus_name, window.gtk_application_id || null,
+                    undefined, window.get_pid());
         } catch {}
     }
 
@@ -150,6 +151,9 @@ export class MenuBackend extends Signals.EventEmitter {
             // Hamburger-only GTK apps: their standard actions.
             if (bus && (window.gtk_application_object_path || window.gtk_window_object_path))
                 return `actions:${bus}:${window.gtk_application_object_path ?? ''}:${window.gtk_window_object_path ?? ''}`;
+            // GTK apps without GtkApplication: their menus, through shortcuts.
+            if (!bus && isGtkProcess(window.get_pid()))
+                return `shortcuts:${window.get_pid()}`;
         } catch (e) {
             log.error('reading window menu properties failed:', e);
         }
@@ -177,8 +181,13 @@ export class MenuBackend extends Signals.EventEmitter {
                     windowPath: window.gtk_window_object_path || null,
                     readMenu: true,
                     appId: window.gtk_application_id || null,
+                    windowPid: window.get_pid(),
                     sendAccel,
                 });
+            }
+            if (isGtkProcess(window.get_pid())) {
+                return new ActionsMenuSource({pid: window.get_pid(), readMenu: true,
+                    appId: window.get_sandboxed_app_id?.() || null, sendAccel});
             }
         } catch (e) {
             log.error('creating a menu source failed:', e);

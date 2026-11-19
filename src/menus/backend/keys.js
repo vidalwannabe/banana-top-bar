@@ -23,7 +23,8 @@ export function sendAccel(accel) {
         if (key)
             mods.push(key);
     }
-    const keyval = Clutter[`KEY_${rest}`];
+    // GTK reads '<Primary>Q' as q; an uppercase keyval would add Shift.
+    const keyval = Clutter[`KEY_${rest.length === 1 ? rest.toLowerCase() : rest}`];
     if (!keyval)
         return;
     const delay = device ? DELAY_MS : FIRST_DELAY_MS;

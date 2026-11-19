@@ -9,7 +9,7 @@ const MAX_UI_BYTES = 512 * 1024;
 const MAX_FILES = 16;
 
 // GtkBuilder XML -> {domain, menus: [{id, items}]}; item: {label, action, target,
-// hiddenWhen, context, children (submenu)} or {section: [...]}.
+// hiddenWhen, context, accel, children (submenu)} or {section: [...]}.
 export function parseMenus(xml) {
     const domain = prop(/<interface\b([^>]*)>/.exec(xml)?.[1] ?? '', 'domain') || null;
     const menus = [];
@@ -82,6 +82,7 @@ function toItem(entry) {
         target: a.target ?? null,
         hiddenWhen: a['hidden-when'] ?? null,
         context: a.context ?? null,
+        accel: a.accel ?? null,
         children: children ? children.map(toItem).filter(Boolean) : null,
     };
 }
