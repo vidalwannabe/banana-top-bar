@@ -7,6 +7,7 @@ import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js'
 import {Connections} from '../../shared/signals.js';
 
 const ORDER_KEY = 'status-order';
+const KNOWN_KEY = 'status-known';
 const HIDDEN_KEY = 'status-hidden';
 const DRAG_THRESHOLD = 6;
 // Alt: GNOME takes Super + click for moving windows (mouse-button-modifier),
@@ -61,6 +62,15 @@ export class StatusOrder {
         // The Shell re-inserts and re-shows its own items on session mode
         // changes; our handler runs after the panel's.
         this._connections.connect(Main.sessionMode, 'updated', () => this.queueApply());
+
+        // Older versions saved the whole bar order automatically, which froze
+        // the default places; drop that once (the user could not have arranged
+        // anything with them, since Super + drag never reached the bar).
+        if (this._settings.settings_schema.has_key('status-order-version') &&
+            this._settings.get_int('status-order-version') < 2) {
+            this._settings.reset(ORDER_KEY);
+            this._settings.set_int('status-order-version', 2);
+        }
 
         this._apply();
     }
@@ -167,31 +177,35 @@ export class StatusOrder {
         if (this._boxGone)
             return;
         const items = this._items();
-        const order = this._settings.get_strv(ORDER_KEY);
 
-        // Newly seen roles join the order next to their current neighbours,
-        // so a new item stays where its owner put it.
+        // Every role seen goes into status-known (for the preferences),
+        // next to its current neighbours. status-order itself holds only
+        // what the user arranged, so default places can still change.
+        const known = this._settings.get_strv(KNOWN_KEY);
         let changed = false;
         items.forEach((item, i) => {
-            if (order.includes(item.role))
+            if (known.includes(item.role))
                 return;
-            const next = items.slice(i + 1).find(n => order.includes(n.role));
-            const prev = items.slice(0, i).reverse().find(p => order.includes(p.role));
+            const next = items.slice(i + 1).find(n => known.includes(n.role));
+            const prev = items.slice(0, i).reverse().find(p => known.includes(p.role));
             if (next)
-                order.splice(order.indexOf(next.role), 0, item.role);
+                known.splice(known.indexOf(next.role), 0, item.role);
             else if (prev)
-                order.splice(order.indexOf(prev.role) + 1, 0, item.role);
+                known.splice(known.indexOf(prev.role) + 1, 0, item.role);
             else
-                order.push(item.role);
+                known.push(item.role);
             changed = true;
         });
         if (changed)
-            this._settings.set_strv(ORDER_KEY, order);
+            this._settings.set_strv(KNOWN_KEY, known);
 
+        // The items the user ordered take that order among the slots they
+        // hold; the others stay where their owner (or our defaults) put them.
         if (!this._drag) {
-            const sorted = items.slice().sort((a, b) =>
-                order.indexOf(a.role) - order.indexOf(b.role));
-            this._arrange(sorted.map(i => i.container));
+            const order = this._settings.get_strv(ORDER_KEY);
+            const wanted = items.filter(i => order.includes(i.role))
+                .sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+            this._arrange(wanted.map(i => i.container));
         }
 
         const hidden = new Set(this._settings.get_strv(HIDDEN_KEY));

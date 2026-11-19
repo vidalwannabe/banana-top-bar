@@ -56,7 +56,8 @@ function roleName(role) {
 }
 
 /**
- * The list of status items from `status-order`, each with a switch
+ * The list of status items from `status-known` (in the user's order where
+ * `status-order` has one), each with a switch
  * (membership in `status-hidden`) and buttons that move it.
  */
 class StatusItems {
@@ -83,6 +84,7 @@ class StatusItems {
         this.#rebuild();
         // The Shell side appends new roles as they appear.
         ctx.onSetting('status-order', () => this.#rebuild());
+        ctx.onSetting('status-known', () => this.#rebuild());
         ctx.onSetting('status-hidden', () => this.#syncSwitches());
     }
 
@@ -92,7 +94,7 @@ class StatusItems {
         this.#rows = [];
         this.#switches.clear();
 
-        const order = this.#ctx.settings.get_strv('status-order');
+        const order = this.#displayOrder();
         if (!order.length) {
             const empty = new Adw.ActionRow({
                 title: _('No Items Yet'),
@@ -156,9 +158,26 @@ class StatusItems {
             shown ? hidden.filter(r => r !== role) : [...hidden, role]);
     }
 
+    // Items seen in the bar, in the order the bar shows them: the user's
+    // order where there is one, the bar's own order for the rest.
+    #displayOrder() {
+        const {settings} = this.#ctx;
+        const known = settings.get_strv('status-known');
+        const order = settings.get_strv('status-order');
+        const all = [...known, ...order.filter(r => !known.includes(r))];
+        const slots = all.map((r, i) => (order.includes(r) ? i : -1)).filter(i => i >= 0);
+        const ordered = all.filter(r => order.includes(r))
+            .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+        slots.forEach((slot, k) => {
+            all[slot] = ordered[k];
+        });
+        return all;
+    }
+
     #move(role, delta, button) {
         const {settings} = this.#ctx;
-        const order = settings.get_strv('status-order');
+        // Moving an item makes the whole shown order the user's order.
+        const order = this.#displayOrder();
         const from = order.indexOf(role);
         const to = from + delta;
         if (from < 0 || to < 0 || to >= order.length)
