@@ -135,8 +135,8 @@ function renderOne(menu, source, item, hasToggles, depth) {
         if (hasToggles)
             sub.setOrnament(PopupMenu.Ornament.NONE);
         renderChildren(sub.menu, source, item, depth + 1);
-        sub._bananaOnOpen = () => refreshOnOpen(sub.menu, source, item, depth + 1);
-        sub._bananaOnClose = () => source.aboutToHide?.(item);
+        sub._bananaOnOpen = () => refreshOnOpen(sub.menu, source, sub._bananaItem, depth + 1);
+        sub._bananaOnClose = () => source.aboutToHide?.(sub._bananaItem);
         // A nested submenu closes with the submenu that holds it.
         if (menu instanceof PopupMenu.PopupSubMenu) {
             menu.connectObject('open-state-changed', (m, open) => {
@@ -162,7 +162,7 @@ function renderOne(menu, source, item, hasToggles, depth) {
             ? Atk.Role.RADIO_MENU_ITEM : Atk.Role.CHECK_MENU_ITEM;
     if (item.enabled === false)
         entry.setSensitive(false);
-    entry.connect('activate', () => safeActivate(source, item));
+    entry.connect('activate', () => safeActivate(source, entry._bananaItem));
     menu.addMenuItem(entry);
     return entry;
 }
@@ -206,12 +206,27 @@ function findItem(items, item) {
     return null;
 }
 
-// Direct children only: a filled grandchild must not redraw (and close) the
-// submenu that holds it.
+// Direct children only, without ids: a filled grandchild or renumbered items
+// (Firefox) must not redraw, and so close, an open submenu.
 function childrenSignature(items) {
     return (items ?? []).map(i =>
-        `${i.id}|${i.type}|${i.label}|${i.enabled !== false}|${i.visible !== false}|${i.toggled ? 1 : 0}`)
+        `${i.type}|${i.label}|${i.enabled !== false}|${i.visible !== false}|${i.toggled ? 1 : 0}`)
         .join(';');
+}
+
+// Points the drawn items at `fresh` (same shape, new ids), recursing into
+// open submenus, so clicks reach the current ids without a redraw.
+function rebind(menu, fresh, depth = 0) {
+    const drawn = menu._getMenuItems().filter(i => i._bananaItem);
+    const items = tidyItems(fresh).filter(i => i.type !== 'separator');
+    drawn.forEach((widget, k) => {
+        const it = items[k];
+        if (!it)
+            return;
+        widget._bananaItem = it;
+        if (depth < MAX_DEPTH && it.children?.length && widget.menu?.isOpen)
+            rebind(widget.menu, it.children, depth + 1);
+    });
 }
 
 // Apps such as Firefox fill a submenu only after it opened and send it a
@@ -228,9 +243,13 @@ function followWhileOpen(menu, source, item, depth) {
         try {
             fresh = findItem(source.getRoot(), item);
         } catch {}
-        const sig = childrenSignature(fresh?.children);
-        if (!fresh || sig === menu._bananaShownSig)
+        if (!fresh)
             return GLib.SOURCE_REMOVE;
+        const sig = childrenSignature(fresh.children);
+        if (sig === menu._bananaShownSig) {
+            rebind(menu, fresh.children);
+            return GLib.SOURCE_REMOVE;
+        }
         menu._bananaShownSig = sig;
         menu.removeAll();
         renderChildren(menu, source, fresh, depth);
