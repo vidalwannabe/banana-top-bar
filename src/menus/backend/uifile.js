@@ -6,7 +6,6 @@ import Gio from 'gi://Gio';
 
 const MAX_UI_FILES = 80;
 const MAX_UI_BYTES = 512 * 1024;
-const TIMEOUT_MS = 3000;
 
 // GtkBuilder XML -> {domain, menus: [{id, items}]}; item: {label, action, target,
 // hiddenWhen, context, children (submenu)} or {section: [...]}.
@@ -120,29 +119,150 @@ export function pickPrimaryMenu(menus) {
     return bestScore >= 1 ? best : null;
 }
 
-function run(argv, cancellable) {
-    return new Promise(resolve => {
-        let proc;
-        try {
-            proc = Gio.Subprocess.new(argv, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-        } catch {
-            resolve(null);
-            return;
-        }
-        const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, TIMEOUT_MS, () => {
-            proc.force_exit();
-            return GLib.SOURCE_REMOVE;
+const MAX_SECTION_BYTES = 64 * 1024 * 1024;
+const decoder = new TextDecoder();
+
+Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
+Gio._promisify(Gio.File.prototype, 'read_async');
+
+// `count` bytes at `offset`, or null if the file is shorter.
+async function readAt(stream, offset, count, cancellable) {
+    stream.seek(offset, GLib.SeekType.SET, cancellable);
+    const chunks = [];
+    let got = 0;
+    while (got < count) {
+        // eslint-disable-next-line no-await-in-loop
+        const bytes = await stream.read_bytes_async(count - got, GLib.PRIORITY_LOW, cancellable);
+        const size = bytes.get_size();
+        if (size === 0)
+            return null;
+        chunks.push(bytes.toArray());
+        got += size;
+    }
+    if (chunks.length === 1)
+        return chunks[0];
+    const out = new Uint8Array(count);
+    let at = 0;
+    for (const chunk of chunks) {
+        out.set(chunk, at);
+        at += chunk.length;
+    }
+    return out;
+}
+
+// The data of an ELF file's ".gresource.*" sections, as `gresource` finds them.
+async function elfResourceSections(stream, cancellable) {
+    const ident = await readAt(stream, 0, 64, cancellable);
+    if (!ident || ident[0] !== 0x7f || ident[1] !== 0x45 || ident[2] !== 0x4c || ident[3] !== 0x46)
+        return [];
+    const is64 = ident[4] === 2, le = ident[5] === 1;
+    const h = new DataView(ident.buffer, ident.byteOffset, ident.length);
+    const word = (view, at) => is64 ? Number(view.getBigUint64(at, le)) : view.getUint32(at, le);
+    const shoff = word(h, is64 ? 0x28 : 0x20);
+    const shentsize = h.getUint16(is64 ? 0x3a : 0x2e, le);
+    const shnum = h.getUint16(is64 ? 0x3c : 0x30, le);
+    const shstrndx = h.getUint16(is64 ? 0x3e : 0x32, le);
+    if (!shoff || !shnum || shstrndx >= shnum || shentsize < (is64 ? 64 : 40))
+        return [];
+    const table = await readAt(stream, shoff, shnum * shentsize, cancellable);
+    if (!table)
+        return [];
+    const t = new DataView(table.buffer, table.byteOffset, table.length);
+    const sections = [];
+    for (let i = 0; i < shnum; i++) {
+        const at = i * shentsize;
+        sections.push({
+            name: t.getUint32(at, le),
+            type: t.getUint32(at + 4, le),
+            offset: word(t, at + (is64 ? 24 : 16)),
+            size: word(t, at + (is64 ? 32 : 20)),
         });
-        proc.communicate_utf8_async(null, cancellable, (p, res) => {
-            GLib.source_remove(timer);
+    }
+    const strtab = sections[shstrndx];
+    const names = await readAt(stream, strtab.offset, strtab.size, cancellable);
+    if (!names)
+        return [];
+    const nameOf = at => decoder.decode(names.subarray(at, names.indexOf(0, at)));
+    const SHT_NOBITS = 8;
+    const found = [];
+    for (const s of sections) {
+        if (s.type === SHT_NOBITS || !s.size || s.size > MAX_SECTION_BYTES ||
+            !nameOf(s.name).startsWith('.gresource.'))
+            continue;
+        // eslint-disable-next-line no-await-in-loop
+        const data = await readAt(stream, s.offset, s.size, cancellable);
+        if (data)
+            found.push(data);
+    }
+    return found;
+}
+
+// The GResources in a .gresource file or an ELF binary, read in this process
+// (none registered globally).
+async function loadResources(path, cancellable) {
+    if (path.endsWith('.gresource')) {
+        try {
+            return [Gio.Resource.load(path)];
+        } catch {
+            return [];
+        }
+    }
+    let stream;
+    try {
+        stream = await Gio.File.new_for_path(path).read_async(GLib.PRIORITY_LOW, cancellable);
+        const sections = await elfResourceSections(stream, cancellable);
+        return sections.flatMap(data => {
             try {
-                const [, out] = p.communicate_utf8_finish(res);
-                resolve(p.get_successful() && out.length <= MAX_UI_BYTES * 4 ? out : null);
+                return [Gio.Resource.new_from_data(new GLib.Bytes(data))];
             } catch {
-                resolve(null);
+                return [];
             }
         });
-    });
+    } catch (e) {
+        if (e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
+            throw e;
+        return [];
+    } finally {
+        stream?.close(null);
+    }
+}
+
+// Paths of the GtkBuilder files in a resource, sorted.
+function uiPaths(resource) {
+    const paths = [];
+    const visit = dir => {
+        let children;
+        try {
+            children = resource.enumerate_children(dir, Gio.ResourceLookupFlags.NONE);
+        } catch {
+            return;
+        }
+        for (const child of children) {
+            if (child.endsWith('/'))
+                visit(dir + child);
+            else if (child.endsWith('.ui'))
+                paths.push(dir + child);
+        }
+    };
+    visit('/');
+    return paths.sort();
+}
+
+function lookupText(resource, path) {
+    try {
+        const bytes = resource.lookup_data(path, Gio.ResourceLookupFlags.NONE);
+        return bytes.get_size() <= MAX_UI_BYTES * 4 ? decoder.decode(bytes.toArray()) : null;
+    } catch {
+        return null;
+    }
+}
+
+// [{path, xml}] for each GtkBuilder file in the file's GResources.
+export async function readUiFiles(file, cancellable = null) {
+    const resources = await loadResources(file, cancellable);
+    return resources.flatMap(r => uiPaths(r).map(path => ({r, path})))
+        .slice(0, MAX_UI_FILES)
+        .map(({r, path}) => ({path, xml: lookupText(r, path)}));
 }
 
 function readText(path) {
@@ -184,10 +304,7 @@ export async function readAppMenu(pid, cancellable) {
     const menus = [];
     let domain = null;
     for (const file of resourceFiles(pid)) {
-        const list = await run(['gresource', 'list', file], cancellable);
-        const uis = (list ?? '').split('\n').filter(p => p.endsWith('.ui')).slice(0, MAX_UI_FILES);
-        for (const ui of uis) {
-            const xml = await run(['gresource', 'extract', file, ui], cancellable);
+        for (const {xml} of await readUiFiles(file, cancellable)) {
             if (!xml || !xml.includes('<menu'))
                 continue;
             const parsed = parseMenus(xml);
