@@ -127,14 +127,11 @@ export class DisplaysModule extends BananaModule {
             {sortGroup: CtrlAltTab.SortGroup.TOP});
 
         this._populate(record);
-        // Appearance styles it like Main.panel.
-        this.services?.bars?.add(bar, {monitorIndex: monitor.index, menuManager: bar.menuManager});
     }
 
     _destroyBars() {
         for (const record of this._bars ?? []) {
             this._safe('destroy bar', () => {
-                this.services?.bars?.remove(record.bar);
                 record.bar.menuManager.activeMenu?.close();
                 this._clearItems(record);
                 for (const box of this._boxesOf(record.bar))
@@ -239,12 +236,10 @@ export class DisplaysModule extends BananaModule {
     }
 
     _syncStyle(bar) {
-        // Appearance classes describe one monitor: the bar keeps its own.
-        const isAppearance = c => c.startsWith('banana-appearance-');
-        const split = s => (s ?? '').split(/\s+/).filter(c => c);
-        const classes = split(Main.panel.get_style_class_name())
-            .filter(c => c !== BAR_CLASS && !isAppearance(c));
-        classes.push(BAR_CLASS, ...split(bar.get_style_class_name()).filter(isAppearance));
+        // Skip the appearance classes: they describe the primary monitor.
+        const classes = (Main.panel.get_style_class_name() ?? '')
+            .split(/\s+/).filter(c => c && c !== BAR_CLASS && !c.startsWith('banana-appearance-'));
+        classes.push(BAR_CLASS);
         bar.set_style_class_name(classes.join(' '));
         bar.set_style(Main.panel.get_style());
         bar.set_style_pseudo_class(Main.panel.get_style_pseudo_class());
