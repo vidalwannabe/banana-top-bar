@@ -5,6 +5,7 @@ import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
 import {ActionsMenuSource} from './actions.js';
+import {sendAccel, dropKeyboard} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
 
@@ -78,6 +79,7 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrar.disconnect(this._registrarPidId);
         this._registrar.stop();
         this._registrar = null;
+        dropKeyboard();
     }
 
     getMenuForWindow(metaWindow) {
@@ -155,6 +157,9 @@ export class MenuBackend extends Signals.EventEmitter {
                     busName: window.gtk_unique_bus_name,
                     applicationPath: window.gtk_application_object_path || null,
                     windowPath: window.gtk_window_object_path || null,
+                    pid: window.get_pid(),
+                    appId: window.gtk_application_id || null,
+                    sendAccel,
                 });
             }
         } catch (e) {
