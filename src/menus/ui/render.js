@@ -192,16 +192,16 @@ function renderChildren(menu, source, item, depth) {
 }
 
 // Runs aboutToShow before `item` opens; re-renders `menu` if its children changed.
-// The MenuItem with `id` in the source's current tree, or null.
-function findById(items, id, depth = 0) {
-    for (const it of items ?? []) {
-        if (it.id === id)
-            return it;
-        if (depth < MAX_DEPTH && it.children?.length) {
-            const found = findById(it.children, id, depth + 1);
-            if (found)
-                return found;
-        }
+// `item` in the source's current tree: by id, else by label (Firefox
+// renumbers items on every update), shallowest match first.
+function findItem(items, item) {
+    let level = items ?? [];
+    for (let depth = 0; level.length && depth < MAX_DEPTH; depth++) {
+        const hit = level.find(it => it.id === item.id) ??
+            level.find(it => it.label === item.label && it.type === item.type);
+        if (hit)
+            return hit;
+        level = level.flatMap(it => it.children ?? []);
     }
     return null;
 }
@@ -226,7 +226,7 @@ function followWhileOpen(menu, source, item, depth) {
             return GLib.SOURCE_REMOVE;
         let fresh = null;
         try {
-            fresh = findById(source.getRoot(), item.id);
+            fresh = findItem(source.getRoot(), item);
         } catch {}
         const sig = childrenSignature(fresh?.children);
         if (!fresh || sig === menu._bananaShownSig)
