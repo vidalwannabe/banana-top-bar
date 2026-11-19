@@ -129,9 +129,13 @@ export function pickPrimaryMenu(menus) {
 const MAX_SECTION_BYTES = 64 * 1024 * 1024;
 const MAX_RODATA_BYTES = 16 * 1024 * 1024;
 const MAX_EMBEDDED = 64;
-const GVDB_MAGIC = 'GVariant\0\0\0\0\0\0\0\0';
+const encoder = new TextEncoder();
+const GVDB_MAGIC = encoder.encode('GVariant\0\0\0\0\0\0\0\0');
+const OPEN_TAG = encoder.encode('<interface');
+const CLOSE_TAG = encoder.encode('</interface>');
+const MENU_TAG = encoder.encode('<menu');
+const MAX_BUNDLES = 4;
 const decoder = new TextDecoder();
-const latin1 = new TextDecoder('latin1');
 
 Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
 Gio._promisify(Gio.File.prototype, 'read_async');
@@ -215,23 +219,38 @@ async function elfResourceSections(stream, cancellable) {
     return found;
 }
 
-// GResource bundles ({resource}) and inline <interface> templates ({xml}) in raw data.
+// GResource bundles ({resource}) and inline <interface> templates ({xml}) in raw
+// data. Byte searches only: decoding megabytes of .rodata to text took seconds.
 export function embedded(data) {
-    const text = latin1.decode(data); // one char per byte: indexes are offsets
     const found = [];
-    for (let at = text.indexOf(GVDB_MAGIC); at >= 0 && found.length < MAX_EMBEDDED;
-        at = text.indexOf(GVDB_MAGIC, at + 1))
+    let bundles = 0;
+    for (let at = findBytes(data, GVDB_MAGIC); at >= 0 && bundles < MAX_BUNDLES;
+        at = findBytes(data, GVDB_MAGIC, at + 1), bundles++)
         found.push({resource: data.subarray(at)});
-    for (let at = text.indexOf('<interface'); at >= 0 && found.length < MAX_EMBEDDED;) {
-        const end = text.indexOf('</interface>', at);
+    for (let at = findBytes(data, OPEN_TAG); at >= 0 && found.length < MAX_EMBEDDED;) {
+        const end = findBytes(data, CLOSE_TAG, at);
         if (end < 0)
             break;
-        const xml = text.slice(at, end);
-        if (end - at <= MAX_UI_BYTES && xml.includes('<menu'))
-            found.push({xml: decoder.decode(data.subarray(at, end + '</interface>'.length))});
-        at = text.indexOf('<interface', end);
+        const menu = findBytes(data, MENU_TAG, at);
+        if (end - at <= MAX_UI_BYTES && menu >= 0 && menu < end)
+            found.push({xml: decoder.decode(data.subarray(at, end + CLOSE_TAG.length))});
+        at = findBytes(data, OPEN_TAG, end);
     }
     return found;
+}
+
+// Index of `pattern` in `data` from `from`, or -1 (native indexOf on the first byte).
+export function findBytes(data, pattern, from = 0) {
+    const first = pattern[0];
+    const last = data.length - pattern.length;
+    for (let at = data.indexOf(first, from); at >= 0 && at <= last; at = data.indexOf(first, at + 1)) {
+        let i = 1;
+        while (i < pattern.length && data[at + i] === pattern[i])
+            i++;
+        if (i === pattern.length)
+            return at;
+    }
+    return -1;
 }
 
 // The GResources ({resource}) and inline templates ({xml}) in a .gresource file
