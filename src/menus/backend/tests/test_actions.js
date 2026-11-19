@@ -25,6 +25,28 @@ export const tests = {
         assertEqual(menuLabels(menus[1].items).map(l => l.label), ['Refresh', '_About']);
     },
 
+    shortcutsOnly() {
+        // No GtkApplication: items run through their accel or a standard one; others hide.
+        const {menus} = parseMenus(`<interface><menu id="primary_menu"><section>
+<item><attribute name="label">Rename</attribute><attribute name="action">win.rename</attribute>
+<attribute name="accel">&lt;Primary&gt;e</attribute></item>
+<item><attribute name="label">Nothing</attribute><attribute name="action">win.nothing</attribute></item>
+<item><attribute name="label">Prefs</attribute><attribute name="action">win.preferences</attribute></item>
+<item><attribute name="label">Quit</attribute><attribute name="action">app.quit</attribute>
+<attribute name="accel">&lt;Primary&gt;q</attribute></item></section></menu></interface>`);
+        assertEqual(menus[0].items[0].section[0].accel, '<Primary>e');
+        const sent = [];
+        const source = new ActionsMenuSource({sendAccel: a => sent.push(a)});
+        source._menu = {domain: null, items: menus[0].items};
+        source._rebuild(false);
+        const items = source.getRoot()[0].children;
+        assertEqual(labels(items), ['Rename', 'Prefs']);
+        source.activate(items[0]);
+        source.activate(items[1]);
+        assertEqual(sent, ['<Primary>e', '<Control>comma']);
+        source.destroy();
+    },
+
     embeddedTemplates() {
         // Rust apps keep templates as plain strings in .rodata, next to other data.
         const enc = new TextEncoder();
