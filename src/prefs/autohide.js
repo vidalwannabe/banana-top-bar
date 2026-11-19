@@ -1,14 +1,11 @@
-/** @file Auto-hide & Monitors page. */
+/** @file Position section: auto-hide and monitors. */
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {enumRow, group, page, spinRow, switchRow} from './rows.js';
+import {enumRow, group, spinRow, switchRow} from './rows.js';
 
-export function autohidePage(ctx) {
-    const p = page(_('Auto-Hide & Monitors'), 'video-display-symbolic');
-
+export function positionGroups(ctx) {
     const hiding = group(ctx, _('Auto-Hide'),
-        _('A hidden bar appears when you move the pointer to the top edge of the screen.'),
-        'enable-autohide');
+        _('A hidden bar appears when you move the pointer to the top edge of the screen.'));
     hiding.add(enumRow(ctx, 'autohide-mode', _('Hide the Bar'), '', [
         ['never', _('Never')],
         ['fullscreen', _('In Full Screen')],
@@ -25,14 +22,11 @@ export function autohidePage(ctx) {
         ctx.sensitiveWhen(row, 'autohide-mode', s => s.get_string('autohide-mode') !== 'never');
         hiding.add(row);
     }
-    p.add(hiding);
 
-    const monitors = group(ctx, _('Monitors'), '', 'enable-multi-monitor');
+    const monitors = group(ctx, _('Monitors'), '');
     monitors.add(switchRow(ctx, 'bar-on-all-monitors', _('Bar on All Monitors'),
         _('Show a bar with the app menus and the clock on every monitor, not only the primary one')));
     monitors.add(switchRow(ctx, 'dim-inactive-monitor', _('Dim Inactive Bars'),
         _('Dim the bar on monitors that do not have the focused window')));
-    p.add(monitors);
-
-    return p;
+    return [hiding, monitors];
 }

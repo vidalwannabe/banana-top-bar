@@ -1,20 +1,30 @@
-/** @file Preferences window. Each page lives in src/prefs/. */
-import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
+/** @file Preferences window: one scrolling page, a section per file in src/prefs/. */
+import Adw from 'gi://Adw';
+import {ExtensionPreferences, gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {aboutPage} from './src/prefs/about.js';
-import {appearancePage} from './src/prefs/appearance.js';
-import {autohidePage} from './src/prefs/autohide.js';
-import {generalPage} from './src/prefs/general.js';
-import {menusPage} from './src/prefs/menus.js';
-import {PrefsContext} from './src/prefs/rows.js';
-import {statusPage} from './src/prefs/status.js';
+import {aboutGroups} from './src/prefs/about.js';
+import {positionGroups} from './src/prefs/autohide.js';
+import {menuGroups} from './src/prefs/menus.js';
+import {PrefsContext, section} from './src/prefs/rows.js';
+import {statusGroups} from './src/prefs/status.js';
 
 export default class BananaTopBarPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const ctx = new PrefsContext(this.getSettings(), window, this.metadata);
-        window.set_default_size(720, 760);
+        window.set_default_size(600, 800);
         window.search_enabled = true;
-        for (const makePage of [generalPage, appearancePage, autohidePage, menusPage, statusPage, aboutPage])
-            window.add(makePage(ctx));
+        const page = new Adw.PreferencesPage();
+        const sections = [
+            [_('Position'), positionGroups],
+            [_('Menus'), menuGroups],
+            [_('Status Area'), statusGroups],
+            [_('About'), aboutGroups],
+        ];
+        for (const [title, groups] of sections) {
+            page.add(section(title));
+            for (const g of groups(ctx))
+                page.add(g);
+        }
+        window.add(page);
     }
 }
