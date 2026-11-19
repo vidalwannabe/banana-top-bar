@@ -1,12 +1,11 @@
-/** @file Status Area page: app status icons, item order and visibility, clock and widgets. */
+/** @file Status Area section: app status icons, item order and visibility, clock and widgets. */
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {enumRow, group, iconButton, page, resetButton, switchRow} from './rows.js';
+import {enumRow, group, iconButton, resetButton, switchRow} from './rows.js';
 
-const WIDGETS = 'enable-status-widgets';
 // Hiding this one would leave no way to reach the system settings.
 const ALWAYS_SHOWN = new Set(['quickSettings']);
 const SPLIT = 'split-system-indicators';
@@ -15,17 +14,12 @@ const SPLIT = 'split-system-indicators';
 const SPLIT_ROLES = new Set(['banana-wifi', 'banana-bluetooth', 'banana-sound', 'banana-battery']);
 const splitOnly = role => SPLIT_ROLES.has(role) || role.startsWith('banana-qs-');
 
-export function statusPage(ctx) {
-    const p = page(_('Status Area'), 'preferences-desktop-apps-symbolic');
-    p.add(splitGroup(ctx));
-    p.add(trayGroup(ctx));
-    p.add(new StatusItems(ctx).group);
-    p.add(clockGroup(ctx));
-    return p;
+export function statusGroups(ctx) {
+    return [splitGroup(ctx), trayGroup(ctx), new StatusItems(ctx).group, clockGroup(ctx)];
 }
 
 function splitGroup(ctx) {
-    const g = group(ctx, '', '', WIDGETS);
+    const g = group(ctx, '', '');
     g.add(switchRow(ctx, SPLIT, _('Separate Buttons'),
         _('Show each Quick Settings icon, such as Wi-Fi, sound and battery, as its own button. ' +
           'Off keeps them together in one button, as in GNOME.')));
@@ -33,7 +27,7 @@ function splitGroup(ctx) {
 }
 
 function trayGroup(ctx) {
-    const g = group(ctx, _('App Status Icons'), '', 'enable-status-tray');
+    const g = group(ctx, _('App Status Icons'), '');
     g.add(enumRow(ctx, 'tray-host-mode', _('Show App Status Icons'),
         _('Automatic shows the icons only when no other extension, such as AppIndicator, already does. ' +
           'Always shows them even then; Never leaves them to other extensions.'), [
@@ -95,8 +89,7 @@ class StatusItems {
             () => ctx.isChanged('status-hidden') || ctx.isChanged('status-order'));
         this.group = group(ctx, _('Status Items'),
             _('Items from left to right in the bar. Turn an item off to hide it. ' +
-              'You can also hold Alt and drag items in the bar to reorder them, or Alt + right click one to hide it.'),
-            'enable-status-tray');
+              'You can also hold Alt and drag items in the bar to reorder them, or Alt + right click one to hide it.'));
         this.group.header_suffix = reset;
         // Our own list, sorted in place: moving a row never destroys the focused
         // button, so the page doesn't scroll away and back.
@@ -284,7 +277,7 @@ class StatusItems {
 function clockGroup(ctx) {
     const {settings} = ctx;
     const key = 'clock-format';
-    const g = group(ctx, _('Clock'), '', WIDGETS);
+    const g = group(ctx, _('Clock'), '');
     g.add(switchRow(ctx, 'clock-on-right', _('Clock on the Right'),
         _('Move the clock from the middle to the right end of the bar')));
 

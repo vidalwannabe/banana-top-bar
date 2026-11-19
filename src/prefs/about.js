@@ -1,16 +1,13 @@
-/** @file About page: name, version, website and license. */
+/** @file About section: name, version, website and license. */
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {page} from './rows.js';
-
 const LICENSE_URL = 'https://www.gnu.org/licenses/gpl-3.0.html';
 
-export function aboutPage(ctx) {
+export function aboutGroups(ctx) {
     const {metadata} = ctx;
-    const p = page(_('About'), 'help-about-symbolic');
 
     const info = new Adw.PreferencesGroup({
         title: GLib.markup_escape_text(metadata.name, -1),
@@ -25,9 +22,7 @@ export function aboutPage(ctx) {
     }
     info.add(linkRow(_('License'), LICENSE_URL,
         _('GNU General Public License, version 3 or later (GPL-3.0-or-later)')));
-    p.add(info);
-
-    return p;
+    return [info];
 }
 
 function valueRow(title, value) {

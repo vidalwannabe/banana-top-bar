@@ -1,7 +1,7 @@
 {
   "uuid": "banana-top-bar@vidalwannabe.github.io",
   "name": "Banana Top Bar",
-  "description": "A top bar that follows the focused app, in the spirit of the macOS menu bar: system menu, global app menus, window menu, menu search, adaptive transparency, auto-hide, a bar on every monitor and a reorganizable status area.",
+  "description": "A top bar that follows the focused app, in the spirit of the macOS menu bar: system menu, global app menus, window menu, menu search, auto-hide, a bar on every monitor and a reorganizable status area.",
   "url": "https://github.com/vidalwannabe/banana-top-bar",
   "settings-schema": "org.gnome.shell.extensions.banana-top-bar",
   "gettext-domain": "banana-top-bar",

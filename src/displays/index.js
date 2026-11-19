@@ -236,9 +236,8 @@ export class DisplaysModule extends BananaModule {
     }
 
     _syncStyle(bar) {
-        // Skip the appearance classes: they describe the primary monitor.
         const classes = (Main.panel.get_style_class_name() ?? '')
-            .split(/\s+/).filter(c => c && c !== BAR_CLASS && !c.startsWith('banana-appearance-'));
+            .split(/\s+/).filter(c => c && c !== BAR_CLASS);
         classes.push(BAR_CLASS);
         bar.set_style_class_name(classes.join(' '));
         bar.set_style(Main.panel.get_style());

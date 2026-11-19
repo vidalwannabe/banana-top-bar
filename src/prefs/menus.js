@@ -5,19 +5,15 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
-import {group, iconButton, infoRow, page, resetButton, spinRow, switchRow} from './rows.js';
+import {group, iconButton, infoRow, resetButton, spinRow, switchRow} from './rows.js';
 import {shortcutRow} from './shortcut.js';
 
-export function menusPage(ctx) {
-    const p = page(_('Menus'), 'open-menu-symbolic');
-    p.add(appMenusGroup(ctx));
-    p.add(shortcutsGroup(ctx));
-    p.add(systemMenuGroup(ctx));
-    return p;
+export function menuGroups(ctx) {
+    return [appMenusGroup(ctx), shortcutsGroup(ctx), systemMenuGroup(ctx)];
 }
 
 function appMenusGroup(ctx) {
-    const g = group(ctx, _('App Menus'), '', 'enable-global-menu');
+    const g = group(ctx, _('App Menus'), '');
     g.add(switchRow(ctx, 'show-app-name-bold', _('Bold App Name'),
         _('Show the focused app\'s name in bold, before its menus')));
     g.add(switchRow(ctx, 'show-window-menu', _('Window Menu'),
@@ -42,21 +38,18 @@ function shortcutsGroup(ctx) {
     const g = group(ctx, _('Keyboard Shortcuts'),
         _('Select a shortcut to change it.'));
     const rows = [
-        ['menubar-shortcut', _('Open the First App Menu'), 'enable-global-menu'],
-        ['focus-menubar-shortcut', _('Move Keyboard Focus to the Bar'), 'enable-global-menu'],
-        ['search-menus-shortcut', _('Search the Menus'), 'enable-global-menu'],
-        ['force-quit-shortcut', _('Force Quit'), 'enable-system-menu'],
+        ['menubar-shortcut', _('Open the First App Menu')],
+        ['focus-menubar-shortcut', _('Move Keyboard Focus to the Bar')],
+        ['search-menus-shortcut', _('Search the Menus')],
+        ['force-quit-shortcut', _('Force Quit')],
     ];
-    for (const [key, title, moduleKey] of rows) {
-        const row = shortcutRow(ctx, key, title);
-        ctx.settings.bind(moduleKey, row, 'sensitive', Gio.SettingsBindFlags.GET);
-        g.add(row);
-    }
+    for (const [key, title] of rows)
+        g.add(shortcutRow(ctx, key, title));
     return g;
 }
 
 function systemMenuGroup(ctx) {
-    const g = group(ctx, _('System Menu'), '', 'enable-system-menu');
+    const g = group(ctx, _('System Menu'), '');
     g.add(iconRow(ctx));
     g.add(switchRow(ctx, 'show-recent-items', _('Recent Items'),
         _('Show recently used files and apps in the system menu')));
