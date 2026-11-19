@@ -1,6 +1,4 @@
-// Now Playing (show-now-playing): a music button with the current title
-// while a media player (MPRIS) is playing or paused, and a menu with the
-// track, the artist and previous / play-pause / next.
+// Now Playing: the current MPRIS title, with track info and playback controls in its menu.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';

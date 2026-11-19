@@ -18,20 +18,16 @@ import {addTooltip} from '../shared/tooltip.js';
 const SETTINGS_APP = 'org.gnome.Settings.desktop';
 const SOFTWARE_APP = 'org.gnome.Software.desktop';
 
-// System actions shown in the menu, with the property that says whether each
-// one is available right now.
-// [property, getter, label, method]
+// Session actions: [availability property, getter, label, method].
 const POWER_ACTIONS = [
     ['can-suspend', 'canSuspend', () => _('Suspend'), 'activateSuspend'],
     ['can-restart', 'canRestart', () => _('Restart…'), 'activateRestart'],
     ['can-power-off', 'canPowerOff', () => _('Shut Down…'), 'activatePowerOff'],
 ];
 
-// The banana button. One instance lives in Main.panel; the displays module asks
-// for more of them (through services.panelExtras) for secondary monitors.
-// `module` is the SystemMenuModule: it owns the settings, the dialogs and the
-// recent items reader that every button shares. Each button disconnects its own
-// signals when it is destroyed, whoever destroys it.
+// The banana button: one in Main.panel, more for secondary bars via panelExtras.
+// The module owns the shared settings, dialogs and recent items; each button
+// disconnects its own signals on destroy.
 export const SystemMenuButton = GObject.registerClass(
 class SystemMenuButton extends PanelMenu.Button {
     _init(module) {

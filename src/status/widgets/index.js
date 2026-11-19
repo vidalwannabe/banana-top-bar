@@ -8,10 +8,8 @@ import {NowPlayingWidget} from './nowPlaying.js';
 import {PrivacyWidget} from './privacy.js';
 import {UserSwitcherWidget} from './userSwitcher.js';
 
-// Each widget lives in its own file and is enabled while `active()` is true.
-// `keys` are the settings that can change `active()`; settings that only
-// change how an active widget looks are handled inside the widget.
-// The order here is also the enable order (disable runs in reverse).
+// Each widget is enabled while `active()`; `keys` are the settings that can change it.
+// Listed in enable order (disable runs in reverse).
 const WIDGETS = [
     {Class: ClockWidget, keys: [], active: () => true},
     {Class: DndWidget, keys: ['show-dnd-indicator'],

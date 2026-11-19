@@ -51,8 +51,7 @@ export class Timers {
         }));
     }
 
-    // Resolves like `promise`, or to `fallback` after `ms`, whichever is first.
-    // Never rejects.
+    // Resolves like `promise`, or to `fallback` after `ms`; never rejects.
     race(promise, ms, fallback = false) {
         return new Promise(resolve => {
             let done = false;

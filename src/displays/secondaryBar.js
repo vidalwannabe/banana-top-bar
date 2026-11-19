@@ -4,14 +4,11 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
-// Own class, always present on secondary bars on top of the classes mirrored
-// from Main.panel.
+// Always on secondary bars, besides the classes mirrored from Main.panel.
 export const BAR_CLASS = 'banana-displays-bar';
 
-// A bar for one non-primary monitor. It uses the widget name 'panel' so the
-// theme's `#panel` rules (height, background, `.panel-button`) apply exactly as
-// they do to Main.panel. Layout follows Main.panel: left and right boxes at the
-// edges, the center box centered on the monitor's work area.
+// Bar for one non-primary monitor. Named 'panel' so the theme's #panel rules apply;
+// the center box centers on the work area, like Main.panel.
 export const SecondaryBar = GObject.registerClass(
 class BananaSecondaryBar extends St.Widget {
     _init(monitor) {
@@ -20,8 +17,7 @@ class BananaSecondaryBar extends St.Widget {
             style_class: BAR_CLASS,
             reactive: true,
         });
-        // Paint the bar as one layer, so lowering its opacity dims it as a
-        // whole (same as Main.panel).
+        // One offscreen layer, so lowering opacity dims it as a whole (like Main.panel).
         this.set_offscreen_redirect(Clutter.OffscreenRedirect.ALWAYS);
 
         this.monitorIndex = monitor.index;

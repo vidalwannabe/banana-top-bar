@@ -11,32 +11,13 @@ const DIM_OPACITY = 153;
 const FULL_OPACITY = 255;
 const DIM_DURATION = 200;
 
-// Mirrored from Main.panel to every secondary bar, so the theme and the
-// appearance module's classes and inline style show on every monitor.
+// Mirrored to secondary bars, so theme and appearance styles show on every monitor.
 const MIRRORED_PROPS = ['style-class', 'style', 'pseudo-class'];
 
-// A bar on every monitor:
-//  - `bar-on-all-monitors`: one SecondaryBar per non-primary monitor, filled
-//    from services.panelExtras and styled like Main.panel.
-//  - `dim-inactive-monitor`: the contents (left/center/right boxes) of bars on
-//    monitors without the focused window, Main.panel included, are drawn at
-//    DIM_OPACITY. The bar actors' own opacity is left to appearance/auto-hide.
-//
-// Factory call (extends the contract in src/shared/panelExtras.js):
-//
-//   actor = factory.create(monitorIndex, {menuManager, bar})
-//
-//   monitorIndex  index in Main.layoutManager.monitors of the bar's monitor
-//   menuManager   the bar's PopupMenu.PopupMenuManager; a factory whose actor
-//                 holds several PanelMenu.Buttons (the menubar) calls
-//                 menuManager.addMenu(button.menu) for each, so hovering
-//                 between menus works on that bar. Menus remove themselves
-//                 from the manager when destroyed.
-//   bar           the SecondaryBar (St.Widget) the actor goes into
-//
-// Factories may ignore the second argument. If the returned actor is a
-// PanelMenu.Button, this module already adds its .menu (and re-adds it on
-// 'menu-set'); the factory does not need to.
+// Bars on secondary monitors (filled from services.panelExtras), and dimmed bar
+// contents on monitors without the focused window.
+// factory.create(monitorIndex, {menuManager, bar}): a factory holding several
+// PanelMenu.Buttons adds each .menu to menuManager; a lone Button's menu is added here.
 export class DisplaysModule extends BananaModule {
     enable() {
         // [{bar: SecondaryBar, items: [{id, actor, root}]}]
@@ -138,12 +119,10 @@ export class DisplaysModule extends BananaModule {
         this._syncStyle(bar);
 
         Main.layoutManager.addChrome(bar, {affectsStruts: true, trackFullscreen: true});
-        // addChrome() picks the monitor from the actor's on-screen box, which is
-        // not allocated yet; set the first visibility from the known monitor.
+        // addChrome() can't pick the monitor before allocation: set initial visibility here.
         bar.visible = !(global.window_group.visible && monitor.inFullscreen);
 
-        // Ctrl+Alt+Tab can move keyboard focus to this bar; the group is
-        // removed automatically when the bar is destroyed.
+        // Lets Ctrl+Alt+Tab focus this bar; the group goes away with the bar.
         Main.ctrlAltTabManager.addGroup(bar, _('Top Bar'), 'shell-focus-top-bar-symbolic',
             {sortGroup: CtrlAltTab.SortGroup.TOP});
 
@@ -186,8 +165,7 @@ export class DisplaysModule extends BananaModule {
             return;
         }
 
-        // The second argument goes beyond the documented contract; factories
-        // may use it to register extra menus on this bar (see status file).
+        // Beyond the documented contract: lets factories add menus to this bar.
         const actor = factory.create(bar.monitorIndex, {menuManager: bar.menuManager, bar});
         if (!(actor instanceof Clutter.Actor)) {
             if (actor)
@@ -232,8 +210,7 @@ export class DisplaysModule extends BananaModule {
     }
 
     _addMenu(bar, menu) {
-        // Same rule as Main.panel._onMenuSet: every menu with an actor joins the
-        // bar's manager, so clicking or hovering between menus works on this bar.
+        // Like Main.panel._onMenuSet: menus join the bar's manager for hover switching.
         if (menu?.actor)
             bar.menuManager.addMenu(menu);
     }
@@ -244,8 +221,7 @@ export class DisplaysModule extends BananaModule {
         for (const item of items) {
             if (!item.actor)
                 continue;
-            // Destroying a PanelMenu.Button also destroys its container and menu;
-            // the menu removes itself from the bar's manager.
+            // Also destroys its container and menu, which leaves the bar's manager.
             this._safe(`destroy widget '${item.id}'`, () => item.actor.destroy());
             if (item.root && item.root !== item.actor)
                 this._safe(`destroy widget '${item.id}'`, () => item.root?.destroy());
@@ -260,8 +236,7 @@ export class DisplaysModule extends BananaModule {
     }
 
     _syncStyle(bar) {
-        // Not the appearance classes: they describe the primary monitor (its
-        // wallpaper, its window) and this bar has no background layer.
+        // Skip the appearance classes: they describe the primary monitor.
         const classes = (Main.panel.get_style_class_name() ?? '')
             .split(/\s+/).filter(c => c && c !== BAR_CLASS && !c.startsWith('banana-appearance-'));
         classes.push(BAR_CLASS);
@@ -283,8 +258,7 @@ export class DisplaysModule extends BananaModule {
         return this._lastActiveMonitor;
     }
 
-    // The three content boxes of a bar. Dimming touches these, never the bar
-    // actor itself, whose opacity belongs to appearance / auto-hide.
+    // Dim the content boxes, never the bar (its opacity belongs to appearance/auto-hide).
     _boxesOf(bar) {
         return [bar._leftBox, bar._centerBox, bar._rightBox].filter(b => b);
     }
@@ -298,8 +272,7 @@ export class DisplaysModule extends BananaModule {
             bars.push([bar, bar.monitorIndex]);
 
         const active = this._activeMonitor();
-        // Dim only when there is more than one bar, the active monitor has one,
-        // and the overview (which spans all monitors) is closed.
+        // Dim only with several bars, an active monitor with a bar, and no overview.
         const dim = this._getBool('dim-inactive-monitor', true) &&
             this._bars.length > 0 &&
             !Main.overview.visible &&
@@ -312,8 +285,7 @@ export class DisplaysModule extends BananaModule {
         }
     }
 
-    // Puts Main.panel's boxes back to full opacity, but only the ones this
-    // module changed.
+    // Restores only the Main.panel boxes this module dimmed.
     _restorePanelBoxes() {
         for (const box of this._boxesOf(Main.panel)) {
             if (!this._opacityTargets.has(box))

@@ -12,8 +12,7 @@ Gio._promisify(Gio.AppInfo, 'launch_default_for_uri_async');
 
 const decoder = new TextDecoder('utf-8');
 
-// Reads a whole file without blocking the main loop. Resolves to its text, or
-// null when the file is missing or unreadable.
+// Reads a file without blocking; resolves to its text, or null if unreadable.
 export async function readText(path, cancellable = null) {
     try {
         const [bytes] = await Gio.File.new_for_path(path).load_contents_async(cancellable);
@@ -36,8 +35,7 @@ export async function readFirst(paths, cancellable = null) {
     return null;
 }
 
-// Calls a D-Bus method on the system bus. Resolves to the reply (a
-// GLib.Variant tuple), or null when the service is missing or fails.
+// System bus call; resolves to the reply tuple, or null if the service is missing or fails.
 export async function systemCall(name, path, iface, method, params, cancellable = null) {
     try {
         const reply = await Gio.DBus.system.call(name, path, iface, method, params,

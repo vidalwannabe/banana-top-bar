@@ -14,8 +14,7 @@ import {isCancelled} from './util.js';
 
 const ABOUT_PANEL_APP = 'gnome-about-panel.desktop';
 
-// "About This Computer": the banana, the computer's name and model, and a short
-// table of hardware and software facts that fill in as they are read.
+// About This Computer: the banana, name, model and facts that fill in as they're read.
 export const AboutDialog = GObject.registerClass(
 class AboutDialog extends ModalDialog.ModalDialog {
     _init(module) {
@@ -113,8 +112,8 @@ class AboutDialog extends ModalDialog.ModalDialog {
         }
     }
 
-    // Every fact is read on its own, so one slow source does not hold up the
-    // rest; the dialog may be gone by the time a result arrives.
+    // Facts load independently, so a slow source doesn't block the rest; the dialog
+    // may be gone when a result arrives.
     _load() {
         const c = this._cancellable;
         const fill = (promise, apply) => promise.then(result => {

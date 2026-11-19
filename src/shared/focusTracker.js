@@ -3,10 +3,8 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Connections} from './signals.js';
 
-// One shared source of truth for "which app and window are in front".
-// Signal 'changed' (tracker) fires when either one changes.
-// The focused window is null on the desktop or in the overview; `app` then
-// falls back to null as well, so menus can show the desktop menu.
+// Single source for the focused app and window; emits 'changed'. Both are null on
+// the desktop or in the overview, so menus show the desktop menu.
 export class FocusTracker extends Signals.EventEmitter {
     constructor() {
         super();

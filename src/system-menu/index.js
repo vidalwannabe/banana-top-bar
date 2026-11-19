@@ -12,9 +12,8 @@ const ROLE = 'banana-system-menu';
 const EXTRA_ID = 'system-menu';
 const FORCE_QUIT_KEY = 'force-quit-shortcut';
 
-// The macOS Apple menu, with a banana: replaces the Activities button with a
-// menu holding About, Settings, Recent Items, Force Quit and the session
-// actions. See ARCHITECTURE.md for the module rules.
+// A macOS-style Apple menu with a banana, replacing Activities: About, Settings,
+// Recent Items, Force Quit and session actions.
 export class SystemMenuModule extends BananaModule {
     enable() {
         this.bananaIcon = Gio.FileIcon.new(
@@ -61,8 +60,7 @@ export class SystemMenuModule extends BananaModule {
         this._dialogs = null;
 
         this.services.panelExtras.unregister(EXTRA_ID);
-        // The displays module destroys the buttons it got from create() when
-        // the factory goes away; destroy whatever is left so nothing leaks.
+        // The displays module destroys its buttons when the factory goes; destroy leftovers.
         for (const button of this._extraButtons ?? [])
             button.destroy();
         this._extraButtons = null;
@@ -86,9 +84,8 @@ export class SystemMenuModule extends BananaModule {
         return button;
     }
 
-    // Activities: hidden while the module runs. The panel shows it again on
-    // every session mode update, so keep hiding it, and remember what the
-    // panel itself wants so disable() can put it back exactly.
+    // The panel re-shows Activities on every session mode update: keep hiding it and
+    // remember the panel's own wish for disable().
     _hideActivities() {
         const activities = Main.panel.statusArea.activities;
         if (!activities)

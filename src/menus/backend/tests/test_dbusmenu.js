@@ -68,8 +68,7 @@ class FakeMenu {
         return [this.revision, this._layout(parent, depth < 0 ? 100 : depth)];
     }
 
-    // Replies to the root later when `delayRoot` is set, with the layout as
-    // it was when the call arrived (a slow app).
+    // With `delayRoot`, answers root requests late with the layout from call time.
     GetLayoutAsync([parent, depth], invocation) {
         const reply = new GLib.Variant('(u(ia{sv}av))', this._getLayout(parent, depth));
         const delay = this.delayRoot && parent === 0 ? 300 : 0;

@@ -7,17 +7,9 @@ import {GtkMenuSource} from './gtkmenu.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
 
-// Finds the exported menu bar of each window. See ARCHITECTURE.md.
-//   getMenuForWindow(metaWindow) -> MenuSource | null
-//   signal 'menu-changed' (backend, metaWindow) when a window's MenuSource
-//   appears, is replaced or goes away.
-//
-// Sources, in order:
-//   1. GTK: the window's gtk-menubar-object-path (Wayland and X11), read with
-//      GtkMenuSource over org.gtk.Menus / org.gtk.Actions.
-//   2. AppMenu registrar: X11 windows registered by window id, read with
-//      DBusMenuSource over com.canonical.dbusmenu.
-// A dialog without a menu of its own uses the menu of the window it belongs to.
+// Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
+// gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu).
+// Dialogs without a menu use their parent's. Emits 'menu-changed' (backend, window).
 
 const GTK_PROPS = [
     'gtk-menubar-object-path',
@@ -34,8 +26,7 @@ const MAX_LIVE_SOURCES = 4;
 
 const log = makeLogger('menu-backend');
 
-// The X11 window id of a window (X11 or XWayland), or 0. Mutter describes
-// those windows as "0x<id>".
+// X11 window id (X11 or XWayland) from Mutter's "0x<id>" description, or 0.
 export function xidOf(metaWindow) {
     try {
         const m = /^0x([0-9a-f]+)/i.exec(metaWindow?.get_description?.() ?? '');
@@ -101,8 +92,7 @@ export class MenuBackend extends Signals.EventEmitter {
         return null;
     }
 
-    // Keeps live sources only for the few most recently focused windows; the
-    // rest are dropped and rebuilt on demand.
+    // Keeps live sources only for the most recently focused windows.
     _touch(window) {
         this._recent = (this._recent ?? []).filter(w => w !== window);
         this._recent.unshift(window);
@@ -125,8 +115,7 @@ export class MenuBackend extends Signals.EventEmitter {
         return entry.source;
     }
 
-    // What the window's menu would be built from; a different key means a
-    // different source.
+    // Source key: a different key means a different source.
     _keyFor(window) {
         try {
             const menubar = window.gtk_menubar_object_path;
@@ -162,8 +151,7 @@ export class MenuBackend extends Signals.EventEmitter {
         return null;
     }
 
-    // The registrar entry of an X11 window by its id, else of the window's
-    // process (Wayland apps whose window id matches no X window).
+    // Registrar entry by X window id, else by process (Wayland apps with no X window).
     _registrarEntry(window) {
         const byXid = this._registrar?.lookup(xidOf(window));
         if (byXid)
@@ -182,8 +170,7 @@ export class MenuBackend extends Signals.EventEmitter {
                     if (!this._enabled)
                         return;
                     this._cgroups.set(window, cg);
-                    // Look again with the scope known: a registered menu of
-                    // the scope, or else the probe for an unregistered one.
+                    // Look again by scope: a registered menu, else the probe.
                     if (cg) {
                         this._forget(window, false);
                         this.emit('menu-changed', window);
@@ -201,8 +188,7 @@ export class MenuBackend extends Signals.EventEmitter {
         }
     }
 
-    // Looks once (and once more a bit later) for an unregistered menu in the
-    // window's app scope; see probe.js.
+    // Looks twice (once later) for an unregistered menu in the app scope; see probe.js.
     _probedMenu(window, cgroup) {
         // GtkApplication windows export menus through GTK; nothing to find.
         if (!cgroup || window.gtk_unique_bus_name)
@@ -286,8 +272,7 @@ export class MenuBackend extends Signals.EventEmitter {
         for (const window of global.display.list_all_windows()) {
             if (xidOf(window))
                 continue;
-            // The registrant may be a sandbox proxy (another pid): any
-            // Wayland window may be the one, so look again for all of them.
+            // The registrant may be a sandbox proxy (other pid): recheck every Wayland window.
             const before = this._cache.get(window)?.key;
             if (before !== undefined && before === this._keyFor(window))
                 continue;

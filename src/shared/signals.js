@@ -1,5 +1,4 @@
-// Keeps track of signal connections so a module can drop all of them in
-// disable(). Works with GObject signals and with Signals.addSignalMethods().
+// Tracks signal connections (GObject or Signals) so disable() can drop them all.
 export class Connections {
     constructor() {
         this._list = [];

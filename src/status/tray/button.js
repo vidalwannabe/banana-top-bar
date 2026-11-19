@@ -36,8 +36,7 @@ function waitForChange(source, ms) {
     });
 }
 
-// The menu classes come from the menu backend and UI modules, built on other
-// branches. Until they are merged the tray falls back to an "Activate" item.
+// Loaded lazily from the menu modules; without them the menu is a lone "Activate" item.
 let menuApi = null;
 function loadMenuApi() {
     menuApi ??= Promise.all([
@@ -103,8 +102,7 @@ class BananaTrayButton extends PanelMenu.Button {
         }
     }
 
-    // One-color icons take the bar's text color (see mono.js). Files are
-    // read asynchronously; only the newest answer counts.
+    // One-color icons take the bar's text color (mono.js); async reads, newest answer wins.
     _syncMonochrome(gicon, pixmaps, size) {
         const request = this._monoRequest = (this._monoRequest ?? 0) + 1;
         let check;
@@ -124,8 +122,7 @@ class BananaTrayButton extends PanelMenu.Button {
         const p = this._item.props;
         const attention = p.status === 'NeedsAttention';
         const size = PANEL_ICON_SIZE * scaleFactor();
-        // Rebuild the icon only when something it is made of changed (any
-        // property change used to rebuild textures and rescan pixels).
+        // Rebuild the icon only when its inputs changed.
         const pixmap = attention ? p.attentionIconPixmap : p.iconPixmap;
         const iconKey = [attention, p.iconName, p.attentionIconName, p.iconThemePath, size].join('|');
         const samePixmap = this._lastPixmap === pixmap ||
@@ -213,8 +210,7 @@ class BananaTrayButton extends PanelMenu.Button {
             return;
         }
         const p = this._item.props;
-        // Like macOS (and most trays): a click opens the item's menu when it
-        // has one; Activate is for items without a menu.
+        // Like macOS: a click opens the menu if there is one; Activate is for menu-less items.
         if (p.itemIsMenu || p.menu || !this._item.hasActivate) {
             this._openMenu();
             return;
@@ -271,8 +267,7 @@ class BananaTrayButton extends PanelMenu.Button {
         const api = await loadMenuApi();
         if (request !== this._menuRequest || !this._item || this.menu.isOpen)
             return;
-        // The first layout may still be on its way: wait briefly for it
-        // instead of opening an empty or "Activate"-only menu.
+        // The first layout may be in flight: wait briefly instead of opening an empty menu.
         const source = this._ensureSource(api);
         if (source && source.getRoot().length === 0) {
             await waitForChange(source, FIRST_LAYOUT_WAIT_MS);
@@ -290,8 +285,7 @@ class BananaTrayButton extends PanelMenu.Button {
         this.menu.open();
     }
 
-    // Creates the item's menu source once its Menu path is known, so the
-    // layout is fetched before the first click.
+    // Creates the menu source once the Menu path is known, so the layout is ready by the first click.
     _ensureSource(api) {
         const p = this._item?.props;
         if (!api || !p?.menu)

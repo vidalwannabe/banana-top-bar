@@ -11,17 +11,10 @@ const DESKTOP_KEYS = ['clock-format', 'clock-show-seconds', 'clock-show-weekday'
 // Conversions whose output changes every second.
 const SECONDS_RE = /%[-_0^#OE]*[STrXcs]/;
 
-// Clock:
-//  - clock-on-right: the stock date menu button moves from the center box to
-//    the very end of the right box (after quickSettings).
-//  - clock-format: our own label inside the date menu button, formatted with
-//    GLib.DateTime; the stock _clockDisplay is hidden while ours shows.
-//    Clicking still opens the stock calendar/notifications menu.
-//  - Another extension that replaces the clock label (date-menu-formatter
-//    takes _clockDisplay out of the box and inserts its own label) wins: we
-//    hide our label while a foreign label sits in the box and never touch
-//    the stock label's text.
-//  - services.panelExtras 'clock': a label-only clock for secondary bars.
+// Clock: clock-on-right moves the stock date menu to the end of the right box;
+// clock-format shows our GLib.DateTime label in it instead of _clockDisplay.
+// Defers to extensions that replace the label (date-menu-formatter); also adds
+// a label-only clock for secondary bars.
 export class ClockWidget extends Widget {
     enable() {
         this._dateMenu = Main.panel.statusArea.dateMenu ?? null;
@@ -55,8 +48,7 @@ export class ClockWidget extends Widget {
 
         this.connections.connect(this._box, 'child-added', () => this._syncOwner());
         this.connections.connect(this._box, 'child-removed', () => this._syncOwner());
-        // When the Shell shuts down it destroys the panel while we are still
-        // enabled; stop reacting to its children from then on.
+        // On shutdown the Shell destroys the panel while we're enabled: stop reacting.
         this.connections.connect(this._box, 'destroy', () => {
             this._boxGone = true;
             this.connections.disconnectObject(this._box);
@@ -67,15 +59,13 @@ export class ClockWidget extends Widget {
         }
         this.onSetting('clock-format', () => this._restart());
         this.onSetting('clock-on-right', () => this._syncPosition());
-        // The stock wall clock notices suspend/resume and time zone changes;
-        // use its notifications to resync our own ticker.
+        // Resync on the stock wall clock's suspend/resume and time zone notifications.
         if (this._dateMenu._clock) {
             this.connections.connect(this._dateMenu._clock, 'notify::clock', () => this._onWallClock());
             this.connections.connect(this._dateMenu._clock, 'notify::timezone', () => this._restart());
         }
 
-        // A session mode update (lock/unlock) makes the Panel put the date
-        // menu back in the center box; move it again afterwards.
+        // Lock/unlock puts the date menu back in the center box: move it again.
         this.onSessionUpdated(() => {
             if (this._moved && this._dateMenu.container.get_parent() !== Main.panel._rightBox) {
                 this._moved = false;
@@ -197,8 +187,7 @@ export class ClockWidget extends Widget {
     }
 
     _now() {
-        // Same as GLib.DateTime.new_now_local(), but in the wall clock's time
-        // zone, which follows time zone changes without a restart.
+        // now_local() in the wall clock's zone, which follows zone changes without a restart.
         const tz = this._dateMenu._clock?.timezone ?? null;
         return tz ? GLib.DateTime.new_now(tz) : GLib.DateTime.new_now_local();
     }
@@ -210,9 +199,8 @@ export class ClockWidget extends Widget {
         this._schedule();
     }
 
-    // The wall clock ticks every minute: refresh the text, and reschedule
-    // only when our own timer is late (after suspend, the monotonic timer
-    // lags behind the real time).
+    // Refresh on each wall clock minute; reschedule only if our timer is late (the
+    // monotonic timer lags after suspend).
     _onWallClock() {
         this._update();
         if (GLib.get_real_time() > (this._dueUs ?? 0) + GLib.USEC_PER_SEC)

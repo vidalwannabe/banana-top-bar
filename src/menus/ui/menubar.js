@@ -1,15 +1,6 @@
-// One menu bar: the focused app's name and menus, the Window and Help menus,
-// and a "»" menu for the ones that do not fit. GlobalMenuModule makes one for
-// Main.panel and one per secondary-monitor bar; each one gets the same state.
-//
-//   const bar = new MenuBar({settings, manager, panel, timers});
-//   box.add_child(bar.actor);
-//   bar.setState({app, window, source, root});   // source/root may be null
-//   bar.openFirst(); bar.focusFirst(); bar.openSearch();
-//   bar.destroy();
-//
-// Menus are filled when they open, so a big app menu costs nothing until it
-// is used, and its contents are always current.
+// One menu bar (app name, app menus, Window, Help, "»" overflow); one for Main.panel
+// and one per secondary bar, all fed the same setState(). Menus fill when opened,
+// so big menus cost nothing until used and stay current.
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
@@ -85,9 +76,8 @@ class BananaBarButton extends PanelMenu.Button {
         const byKeyboard = event?.type() === Clutter.EventType.KEY_PRESS;
         try {
             if (this.bananaRender) {
-                // App menus stay drawn between opens; they are redrawn only
-                // when the app's menus changed, then the app is asked to
-                // update this one (aboutToShow).
+                // App menus stay drawn between opens; redrawn only after the app's menus
+                // changed, then refreshed via aboutToShow.
                 this.prerender();
                 this.bananaRefresh?.(this.menu);
             } else {
@@ -283,8 +273,7 @@ export class MenuBar {
         const tops = desktop ? [] : topLevelItems(state.root);
         const helpIndex = findHelpIndex(tops);
         const helpItem = helpIndex >= 0 ? tops[helpIndex] : null;
-        // The app's own Window menu gets the built-in window actions too,
-        // instead of a second Window menu.
+        // The app's own Window menu gets the built-in actions instead of a second Window menu.
         const windowIndex = findWindowIndex(tops);
         const windowItem = windowIndex >= 0 && windowIndex !== helpIndex ? tops[windowIndex] : null;
         if (desktop) {
@@ -311,8 +300,7 @@ export class MenuBar {
                 win.bananaClosed = () => this._closed(windowItem.id);
         }
 
-        // 4. Help: the app's Help menu with the search on top, or the search
-        //    alone.
+        // 4. Help: the app's Help menu with the search on top, or the search alone.
         const withSearch = this._settings.get_boolean('show-help-search');
         if (helpItem || withSearch) {
             const help = this._add(new BarButton(helpItem ? stripMnemonic(helpItem.label) : _('Help'),
@@ -341,8 +329,7 @@ export class MenuBar {
         this._queueFit();
     }
 
-    // The current MenuItem with this id (getRoot() returns new objects after
-    // each 'changed', so items are looked up by id when a menu opens).
+    // Looked up by id: getRoot() returns new objects after each 'changed'.
     _itemById(id) {
         return topLevelItems(this._state.root).find(i => i.id === id) ?? null;
     }
@@ -370,8 +357,7 @@ export class MenuBar {
             refreshOnOpen(menu, this._state.source, item, 1);
     }
 
-    // What a menu shows, as a string: a drawn menu is redrawn only when this
-    // changes (apps such as LibreOffice report "changed" on every open).
+    // Redraw only when this changes (LibreOffice reports "changed" on every open).
     _itemSignature(id) {
         const item = this._itemById(id);
         if (!item)
@@ -383,8 +369,7 @@ export class MenuBar {
             return out;
         };
         try {
-            // Drawn items call the source they were drawn for, so another
-            // source (another window) always means a redraw.
+            // Drawn items call the source they were drawn for: a new source means a redraw.
             const source = this._state.source;
             let sid = 0;
             if (source) {
@@ -398,15 +383,13 @@ export class MenuBar {
         }
     }
 
-    // Draws the app menus ahead of time, one per idle, so hovering from one
-    // menu to the next shows it at once.
+    // Draws app menus ahead, one per idle, so hovering between menus is instant.
     _queuePrerender() {
         if (this._destroyed)
             return;
         this._timers.coalesce(`${this._fitName}-prerender`, () => {
-            // Only menus never drawn: a stale one is redrawn when it opens
-            // (a few ms), so apps that change menus often (LibreOffice) do
-            // not cause constant redraws.
+            // Only never-drawn menus; stale ones redraw on open, so apps that change menus
+            // often (LibreOffice) don't cause constant redraws.
             const next = this._appMenus.find(b =>
                 !b.menu.isOpen && b._renderedGeneration === undefined);
             if (!next || this._destroyed)
@@ -440,8 +423,7 @@ export class MenuBar {
         fillActions(menu, appMenuActions(state));
     }
 
-    // The built-in window actions, then the app's own Window menu if it has
-    // one.
+    // Built-in window actions, then the app's own Window menu if any.
     _fillWindowMenu(menu, appWindowId) {
         if (this._settings.get_boolean('show-window-menu') || !appWindowId) {
             fillActions(menu, this._state.window
@@ -549,8 +531,7 @@ export class MenuBar {
         this._applyFit(fitCount(widths, available, this._widthOf(this._more)));
     }
 
-    // Left edge of whatever comes after the bar: the center content, or the
-    // right box when the center is empty.
+    // Left edge of the next content: the center box, or the right box if it's empty.
     _limitX() {
         const center = this._panel?._centerBox;
         const right = this._panel?._rightBox;

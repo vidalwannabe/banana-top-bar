@@ -13,7 +13,6 @@ function toggleSearch() {
         Main.overview.hide();
         return;
     }
-    // Shows the overview and puts the keyboard focus in its search entry.
     Main.overview.focusSearch();
 }
 
@@ -50,8 +49,7 @@ const SearchButton = GObject.registerClass({
     }
 });
 
-// Magnifier button: opens the overview with the search entry focused, or
-// closes the overview when it is open.
+// Magnifier: opens the overview with search focused, or closes it.
 export class SearchWidget extends Widget {
     enable() {
         this._button = new SearchButton();

@@ -1,10 +1,8 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// Small async D-Bus helpers for the tray. Nothing here blocks the main loop:
-// every call goes through the async GDBus API, and owning a name uses
-// RequestName / ReleaseName messages instead of g_bus_own_name(), whose
-// g_bus_unown_name() sends a synchronous ReleaseName.
+// Async D-Bus helpers. Names are owned with RequestName/ReleaseName messages, since
+// g_bus_unown_name() releases synchronously.
 
 export const WATCHER_NAME = 'org.kde.StatusNotifierWatcher';
 export const WATCHER_PATH = '/StatusNotifierWatcher';
@@ -39,8 +37,7 @@ const DO_NOT_QUEUE = 4;
 const REPLY_PRIMARY_OWNER = 1;
 const REPLY_ALREADY_OWNER = 4;
 
-// Promise wrapper around Gio.DBusConnection.call(). Rejects on D-Bus errors
-// and on cancellation; callers catch.
+// Promise wrapper for Gio.DBusConnection.call(); rejects on errors and cancellation.
 export function dbusCall(connection, busName, objectPath, iface, method,
     params = null, replyType = null, cancellable = null, timeout = 10000) {
     return new Promise((resolve, reject) => {
@@ -62,10 +59,8 @@ export function isCancelled(e) {
         e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED);
 }
 
-// Opens a private connection to the session bus, so the names we own do not
-// collide with other code in the Shell process that uses Gio.DBus.session
-// (another tray extension would get ALREADY_OWNER and share our export path).
-// The address comes from the environment the Shell already has.
+// Private session bus connection, so our names don't collide with other Shell code
+// on Gio.DBus.session (another tray extension would share our export path).
 export function openSessionConnection(cancellable) {
     return new Promise((resolve, reject) => {
         const address = GLib.getenv('DBUS_SESSION_BUS_ADDRESS');
@@ -96,8 +91,7 @@ export function closeConnection(connection) {
     });
 }
 
-// Owns a well-known name on `connection` without queueing.
-// onLost() runs when the request fails or the bus takes the name away.
+// Owns a well-known name without queueing; onLost() runs on failure or loss.
 export class OwnedName {
     constructor(connection, name, {onAcquired = () => {}, onLost = () => {}} = {}) {
         this._connection = connection;
@@ -136,8 +130,7 @@ export class OwnedName {
         }
     }
 
-    // Releases the name (also when a request is still in flight: the bus
-    // handles messages in order, so the release comes after the request).
+    // Safe mid-request: the bus handles messages in order.
     release() {
         if (this._released)
             return;
@@ -165,9 +158,7 @@ export class OwnedName {
     }
 }
 
-// Splits a watcher entry into bus name and object path.
-//   ':1.42/org/ayatana/NotificationItem/x' -> [':1.42', '/org/ayatana/...']
-//   'org.kde.StatusNotifierItem-12-1'      -> [that, '/StatusNotifierItem']
+// Splits a watcher entry into [busName, objectPath] (default '/StatusNotifierItem').
 export function splitService(service) {
     const slash = service.indexOf('/');
     if (slash <= 0)

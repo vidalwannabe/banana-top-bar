@@ -1,6 +1,4 @@
-// A MenuSource with a fixed File/Edit/View/Help tree, for testing the menu UI
-// without the backend. Used only when the environment variable
-// BANANA_FAKE_MENUS=1 is set in GNOME Shell's environment.
+// Fixed File/Edit/View/Help MenuSource for UI tests, used with BANANA_FAKE_MENUS=1.
 import Gio from 'gi://Gio';
 import {MenuSource} from '../model.js';
 import {makeLogger} from '../../shared/log.js';

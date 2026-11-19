@@ -7,7 +7,6 @@ import {Timers} from './util.js';
 
 const log = makeLogger('appearance:windows');
 const DEBOUNCE = 80;
-// A frame this close (logical px) below the bar still counts as touching it.
 
 const IGNORED_TYPES = new Set([
     Meta.WindowType.DESKTOP,
@@ -22,13 +21,9 @@ const IGNORED_TYPES = new Set([
     Meta.WindowType.OVERRIDE_OTHER,
 ]);
 
-// Watches the windows on the primary monitor's active workspace.
-//   touching       a visible window is maximized or its frame reaches the bar
-//   touchingWindow the window under the bar (focused one first, else topmost)
-//   hasWindows     any visible window there at all
-//   overview       the overview is showing (then touching is false)
-// Signal 'changed' after a short debounce whenever one of them changes;
-// 'geometry-changed' whenever the touching window moves or resizes.
+// Watches windows on the primary monitor's active workspace: touching (a
+// maximized window), touchingWindow (focused one first, else topmost),
+// hasWindows, overview. Emits 'changed' (debounced) and 'geometry-changed'.
 export class WindowWatcher extends Signals.EventEmitter {
     constructor() {
         super();
@@ -55,7 +50,7 @@ export class WindowWatcher extends Signals.EventEmitter {
             this.overview = true;
             this._update();
         });
-        // 'hiding', like the Shell drops the panel's :overview style there.
+        // On 'hiding', as the Shell drops the panel's :overview style there.
         c.connect(Main.overview, 'hiding', () => {
             this.overview = false;
             this._update();
@@ -150,8 +145,7 @@ export class WindowWatcher extends Signals.EventEmitter {
         if (windows.length === 0)
             return [false, null, false];
 
-        // Only maximized windows color the bar (not ones that merely touch
-        // it, tiled ones with gaps or full-screen ones).
+        // Only maximized windows color the bar, not tiled or full-screen ones.
         const touchers = windows.filter(w =>
             w.maximized_vertically && w.maximized_horizontally && !w.fullscreen);
         const focus = global.display.focus_window;

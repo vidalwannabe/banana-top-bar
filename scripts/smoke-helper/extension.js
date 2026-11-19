@@ -1,7 +1,5 @@
-// Test only. scripts/smoke-test.sh installs this extension in a throwaway
-// headless GNOME Shell (its own XDG dirs and D-Bus session) so a test script
-// can run JavaScript in it and read the result. It is never part of the
-// Banana Top Bar package and must never be installed in a real session.
+// Test only: scripts/smoke-test.sh loads it into a throwaway headless Shell to run
+// JS and read results. Never install it in a real session.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';

@@ -7,36 +7,20 @@ import {
     tidySeparators, treeSignature, gtkAccelToLabel, waitForSignal, cancelAll,
 } from './util.js';
 
-// Submenus this many levels below the bar load right away (the bar's menus
-// and their direct submenus); deeper ones load in aboutToShow().
+// Bar menus and their direct submenus load at once; deeper ones in aboutToShow().
 const EAGER_DEPTH = 2;
 // How long aboutToShow() waits for a submenu that is still loading.
 const LOAD_TIMEOUT_MS = 500;
-// How long aboutToShow() waits for an app to refill a menu after its
-// submenu-action turned true.
+// Wait for an app to refill a menu after its submenu-action turned true.
 const SUBMENU_ACTION_TIMEOUT_MS = 200;
 
 const log = makeLogger('menu-backend');
 
-// Reads a GTK app's exported menu bar (org.gtk.Menus) and its actions
-// (org.gtk.Actions). Knows nothing about windows; index.js passes the
-// object paths it reads from the Meta.Window.
-//
-//   new GtkMenuSource({
-//       connection,       // optional, session bus by default
-//       busName,          // the app's unique bus name
-//       menubarPath,      // menu bar model; also the 'unity.' action group
-//       appMenuPath,      // optional GTK 3 app menu model
-//       applicationPath,  // optional 'app.' action group
-//       windowPath,       // optional 'win.' action group
-//   });
-//
-// Besides the MenuSource API it has getAppMenu(): the items of the GTK 3 app
-// menu (flattened, like one menu), or [] when the app has none.
-//
-// getRoot() returns new MenuItem objects after each 'changed'; across a
-// 'changed', keep only item ids, not the objects. aboutToShow() updates the
-// `children` of the item it gets in place.
+// Reads a GTK app's menubar (org.gtk.Menus) and actions (org.gtk.Actions).
+// Options: connection?, busName, menubarPath (also the 'unity.' group),
+// appMenuPath? (GTK 3), applicationPath? ('app.'), windowPath? ('win.').
+// getAppMenu(): the flattened GTK 3 app menu, or []. Across 'changed', keep
+// item ids, not objects; aboutToShow() fills item.children in place.
 export class GtkMenuSource extends MenuSource {
     constructor(params) {
         super();
@@ -104,8 +88,7 @@ export class GtkMenuSource extends MenuSource {
             try {
                 n = model.get_n_items(); // subscribes to the submenu's group
             } catch {}
-            // Items arrive in a later main loop iteration, so waiting from
-            // here cannot miss them. n > 0: the group was loaded already.
+            // Items arrive on a later iteration, so this can't miss them; n > 0: already loaded.
             waits.push(n > 0 ? Promise.resolve()
                 : waitForSignal(model, 'items-changed', LOAD_TIMEOUT_MS, this._pending));
         }
@@ -144,8 +127,7 @@ export class GtkMenuSource extends MenuSource {
         for (const [group, id] of this._groupHandlers)
             group.disconnect(id);
         this._groupHandlers = [];
-        // Dropping the last references lets GDBusMenuModel and
-        // GDBusActionGroup unsubscribe when they are finalized.
+        // Dropping the last references lets the GDBus models unsubscribe on finalize.
         this._groups = {};
         this._menubar = null;
         this._appMenu = null;
@@ -214,8 +196,7 @@ export class GtkMenuSource extends MenuSource {
         return treeSignature([...this._root, ...this._appRoot], quietItemId);
     }
 
-    // Keeps one items-changed handler on every model in the tree, and drops
-    // models that left it.
+    // One items-changed handler per model in the tree; drops models that left it.
     _syncModels(models) {
         for (const [model, id] of this._models) {
             if (!models.has(model)) {

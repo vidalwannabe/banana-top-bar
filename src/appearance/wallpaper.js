@@ -14,8 +14,7 @@ const RELOAD_DELAY = 300;
 // Perceived lightness above which the strip counts as light (dark text).
 export const LIGHT_THRESHOLD = 0.6;
 
-// Watches the wallpaper and works out how light the strip under the bar is.
-// `lightness` is 0..1, or null while unknown. Signal 'changed'.
+// Lightness (0..1, null if unknown) of the wallpaper strip under the bar; emits 'changed'.
 export class WallpaperBrightness extends Signals.EventEmitter {
     constructor() {
         super();
@@ -34,7 +33,7 @@ export class WallpaperBrightness extends Signals.EventEmitter {
         this._settings = new Gio.Settings({schema_id: BACKGROUND_SCHEMA});
         this._connections.connect(this._settings, 'changed', () => this._queueReload());
         this._connections.connect(St.Settings.get(), 'notify::color-scheme', () => this._queueReload());
-        // The strip is as tall as the bar and the crop follows the monitor shape.
+        // Strip height follows the bar; the crop follows the monitor shape.
         this._connections.connect(Main.layoutManager, 'monitors-changed', () => this._recompute());
         this._connections.connect(Main.layoutManager.panelBox, 'notify::height', () => this._recompute());
         this._reload();
@@ -82,8 +81,7 @@ export class WallpaperBrightness extends Signals.EventEmitter {
         this._recompute();
     }
 
-    // Some tools overwrite the same file (for example ~/.config/background)
-    // without changing the key, so watch the file itself too.
+    // Some tools rewrite the file (e.g. ~/.config/background) without changing the key.
     _watchFile(uri) {
         if (this._monitorUri === uri)
             return;

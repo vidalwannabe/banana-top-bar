@@ -1,13 +1,6 @@
-// The search at the top of the Help menu: an entry that filters every item of
-// the focused app's menus (and the built-in App and Window menus) and lists
-// the matches as "Edit › Find…" rows.
-//
-//   const search = new HelpSearch(timers, () => promiseOfEntries);
-//   menu.addMenuItem(search.section);
-//   search.reset();        // when the menu closes or the app changes
-//   search.focusEntry();   // put the keyboard in the entry
-//
-// Entries: {path: ['Edit', 'Find…'], enabled, accel, run()}.
+// Help menu search: filters every item of the app's menus (plus App and Window)
+// into "Edit › Find…" rows. Entries: {path, enabled, accel, run()}; call reset()
+// when the menu closes or the app changes.
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';

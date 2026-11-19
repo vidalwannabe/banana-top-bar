@@ -9,16 +9,11 @@ import {FakeMenuSource} from './fakeSource.js';
 import {MenuBar} from './menubar.js';
 import {Timers} from './timers.js';
 
-// The global menu bar (key enable-global-menu): the focused app's name and
-// menus in the left box, after the system menu. See menubar.js for the bar
-// itself and ../backend/ for where the menus come from.
-//
-// BANANA_FAKE_MENUS=1 in GNOME Shell's environment gives every window a fake
-// File/Edit/View/Help menu, to try the bar without an app that exports one.
+// Global menu bar: the focused app's name and menus in the left box (bar in
+// menubar.js). BANANA_FAKE_MENUS=1 in the Shell's environment fakes every window's menu.
 
 const SOURCE_CHANGED_DELAY_MS = 150;
-// While a menu of the bar is open, state changes wait this long and retry, so
-// the menu the user is reading does not vanish under the pointer.
+// While a bar menu is open, state changes retry after this, so it doesn't vanish.
 const BUSY_RETRY_MS = 300;
 const SETTINGS = [
     'show-app-name-bold', 'show-window-menu', 'show-help-search',
@@ -62,9 +57,8 @@ export class GlobalMenuModule extends BananaModule {
             },
         });
 
-        // Clicking the empty desktop moves to the Desktop menu, like clicking
-        // the desktop on macOS gives the Finder's menus: GNOME itself keeps
-        // the last window focused, so drop the focus here.
+        // Clicking the empty desktop shows the Desktop menu (like macOS Finder); GNOME
+        // keeps the last window focused, so drop focus here.
         this.connections.connect(global.stage, 'captured-event', (_s, event) => this._onStageEvent(event));
 
         this._refresh();
@@ -141,8 +135,7 @@ export class GlobalMenuModule extends BananaModule {
         this._keys.push(key);
     }
 
-    // Whether a change of `window`'s menu matters for the focused window
-    // (itself, or the window it is a dialog of).
+    // Whether `window`'s menu change matters for the focused window (itself or its parent).
     _concerns(window) {
         let w = this.services.focus.window;
         for (let depth = 0; w && depth < 5; depth++) {

@@ -2,10 +2,8 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import Shell from 'gi://Shell';
 
-// Reads the color of several stage pixels with one capture: a single
-// screenshot of the smallest area holding every point (Shell.Screenshot
-// screenshot_area), decoded once. One request at a time; resolves to an
-// array of {r, g, b} (null for points it could not read), or null.
+// Reads several stage pixels from one screenshot_area capture of their bounds.
+// One request at a time; resolves to [{r, g, b} | null] or null.
 export class ColorSampler {
     constructor() {
         this._shooter = new Shell.Screenshot();
@@ -34,8 +32,7 @@ export class ColorSampler {
                         const bytes = stream.steal_as_bytes();
                         const pb = GdkPixbuf.Pixbuf.new_from_stream(
                             Gio.MemoryInputStream.new_from_bytes(bytes), null);
-                        // The capture may be larger than the logical area
-                        // (scaled displays): map points proportionally.
+                        // Scaled displays capture more pixels than the logical area.
                         const sx = pb.width / (x1 - x0 + 1);
                         const sy = pb.height / (y1 - y0 + 1);
                         const data = pb.read_pixel_bytes().get_data();

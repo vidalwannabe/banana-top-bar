@@ -2,10 +2,8 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import System from 'system';
 
-// Test runner: registers the signals.js shim GResource, then imports each
-// test module and runs its exported `tests` (name -> async function).
-// Started by run.sh; does nothing when imported (scripts/check.sh imports
-// every file).
+// Registers the signals.js shim GResource, then runs each module's `tests`.
+// Started by run.sh; a no-op on import (check.sh imports every file).
 const TESTS = ['test_util.js', 'test_dbusmenu.js', 'test_gtkmenu.js'];
 
 async function main([resourcePath, ...only]) {

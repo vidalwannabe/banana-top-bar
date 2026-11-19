@@ -6,10 +6,7 @@ import {gettext as _} from 'resource:///org/gnome/Shell/Extensions/js/extensions
 
 import {resetButton} from './rows.js';
 
-/**
- * A row for a shortcut key (type `as`; the first accelerator is the one
- * shown and edited). Activating the row opens the capture dialog.
- */
+/** Row for an `as` shortcut key; the first accelerator is shown and edited. */
 export function shortcutRow(ctx, key, title) {
     const {settings} = ctx;
     const label = new Gtk.ShortcutLabel({
@@ -61,11 +58,7 @@ function worksAlone(keyval) {
         (keyval >= 0x1008ff00 && keyval <= 0x1008ffff);
 }
 
-/**
- * Read one key press.
- *
- * @returns {{action: 'cancel'|'clear'|'wait'|'invalid'|'set', accelerator?: string}}
- */
+/** @returns {{action: 'cancel'|'clear'|'wait'|'invalid'|'set', accelerator?: string}} */
 function readKeyPress(controller, keyval, keycode, state) {
     const mask = state & Gtk.accelerator_get_default_mod_mask() & ~Gdk.ModifierType.LOCK_MASK;
     if (mask === 0 && keyval === Gdk.KEY_Escape)

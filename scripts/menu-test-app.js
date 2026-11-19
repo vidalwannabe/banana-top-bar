@@ -1,5 +1,4 @@
-// A small GTK 4 app with a menu bar (File, Edit, Help), to try the global
-// menu. Run it with: gjs -m scripts/menu-test-app.js
+// GTK 4 test app with a menu bar: gjs -m scripts/menu-test-app.js
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';

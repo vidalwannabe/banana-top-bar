@@ -14,20 +14,10 @@ const MAX_PENDING_SUBTREES = 8;
 
 const log = makeLogger('menu-backend');
 
-// Reads a com.canonical.dbusmenu menu (Qt, Electron, LibreOffice, app
-// indicators...). Used by the menu backend for registrar windows and by the
-// status-tray module for app indicator menus, so it knows nothing about
-// windows.
-//
-//   const source = new DBusMenuSource(busName, objectPath);
-//   source.connect('changed', () => rebuild(source.getRoot()));
-//
-// `params.connection` (optional): the Gio.DBusConnection; the session bus by
-// default. Bad names or paths leave the source empty instead of throwing.
-//
-// getRoot() returns new MenuItem objects after each 'changed'; across a
-// 'changed', keep only item ids, not the objects. aboutToShow() updates the
-// `children` of the item it gets in place.
+// Reads a com.canonical.dbusmenu menu (Qt, Electron, LibreOffice, indicators);
+// window-agnostic, also used for tray menus. params.connection defaults to the
+// session bus; bad names leave it empty. Items are rebuilt on each 'changed', so
+// keep ids, not objects; aboutToShow() fills item.children in place.
 export class DBusMenuSource extends MenuSource {
     constructor(busName, objectPath, params = {}) {
         super();
@@ -43,8 +33,7 @@ export class DBusMenuSource extends MenuSource {
         this._icons = new Map(); // DBusMenu id -> [key, Gio.Icon]
         this._rebuilder = new Debouncer(DEBOUNCE_MS, () => this._rebuild(true));
         this._pendingLayouts = new Set();
-        // Ordering of GetLayout replies: request sequence numbers and the
-        // menu revision, so an older reply never overwrites a newer one.
+        // Request and revision numbers, so an older GetLayout reply never wins.
         this._layoutSeq = 0;
         this._mergedSeq = new Map(); // parent id -> seq of the last merged reply
         this._maxMergedSeq = 0;
@@ -197,9 +186,8 @@ export class DBusMenuSource extends MenuSource {
             this._fetchLayout(parent).catch(e => this._logCallError('GetLayout', e));
     }
 
-    // Fetches the subtree under `parent` and rebuilds. `quietItemId`: the
-    // MenuItem whose children aboutToShow() hands to the UI itself; changes
-    // inside it alone do not emit 'changed'.
+    // Fetches the subtree under `parent`; changes only inside `quietItemId` (which
+    // aboutToShow() hands to the UI) don't emit 'changed'.
     async _fetchLayout(parent, quietItemId = null) {
         const seq = ++this._layoutSeq;
         const reply = await this._call('GetLayout',

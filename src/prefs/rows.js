@@ -4,10 +4,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
-/**
- * What every page needs: the settings, the window, the metadata, and
- * signal connections and timeouts that end when the window closes.
- */
+/** Settings, window, metadata, plus connections and timeouts that end with the window. */
 export class PrefsContext {
     #ids = [];
     #sources = [];
@@ -63,15 +60,11 @@ export class PrefsContext {
     }
 }
 
-/** A page with a title and an icon. */
 export function page(title, iconName) {
     return new Adw.PreferencesPage({title, icon_name: iconName});
 }
 
-/**
- * A group of rows. With moduleKey, the group turns insensitive while
- * that module is off.
- */
+/** A group of rows; with moduleKey, insensitive while that module is off. */
 export function group(ctx, title, description = '', moduleKey = null) {
     const g = new Adw.PreferencesGroup({title, description});
     if (moduleKey)
@@ -111,11 +104,7 @@ export function spinRow(ctx, key, title, subtitle = '', {step = 1, digits = 0} =
     return row;
 }
 
-/**
- * A combo row over an enum key.
- *
- * @param choices - [nick, label] pairs in display order.
- */
+/** A combo row over an enum key; choices are [nick, label] pairs in display order. */
 export function enumRow(ctx, key, title, subtitle, choices) {
     const {settings} = ctx;
     const row = new Adw.ComboRow({

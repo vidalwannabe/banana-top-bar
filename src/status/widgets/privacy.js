@@ -1,7 +1,5 @@
-// Privacy indicators (show-privacy-indicators): GNOME 48 already shows icons
-// while the microphone, the camera or screen sharing is in use, inside the
-// Quick Settings icon group. This widget colors them like macOS: orange for
-// the microphone, green for the camera, purple for screen sharing.
+// GNOME 48 already shows mic, camera and screen-share icons in Quick Settings;
+// this colors them like macOS (orange, green, purple).
 import {CSS_PREFIX, Widget} from './util.js';
 
 const KINDS = [

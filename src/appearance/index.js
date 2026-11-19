@@ -20,17 +20,13 @@ const CLASS_TEXT = {
 const BLACK = {r: 0, g: 0, b: 0};
 const WHITE = {r: 255, g: 255, b: 255};
 
-// The color is read once the window stopped moving or resizing for this long
-// (a maximize animation takes about 250 ms), and once more a bit later.
+// Read once the window settles (a maximize animation takes ~250 ms), then again.
 const SAMPLE_SETTLE_DELAY = 300;
 const SAMPLE_CONFIRM_DELAY = 1200;
 const SAMPLE_RETRY_DELAY = 1000;
-// How far below the window's top edge the header bar color is read (logical
-// px): past the header bar's 1 px top highlight, above its buttons' middle.
+// Depth below the window top (logical px): past the 1 px highlight, above buttons.
 const SAMPLE_OFFSETS = [3, 8];
-// Where across the window the color is read (fractions of its width). The
-// most common color wins, so tabs, a title or a button under a few points do
-// not decide it.
+// Fractions of the window width; the most common color wins.
 const SAMPLE_XS = [0.1, 0.3, 0.5, 0.7, 0.9];
 
 const KEYS = [
@@ -38,8 +34,7 @@ const KEYS = [
     'opaque-when-window-touches', 'tint-with-app', 'panel-height', 'font-family',
 ];
 
-// Background, blur, adaptive text color, opaque-when-touched, tint,
-// accessibility and size/font of Main.panel.
+// Background, blur, adaptive text, tint, accessibility and size/font of Main.panel.
 export class AppearanceModule extends BananaModule {
     enable() {
         this._timers = new Timers();
@@ -67,8 +62,7 @@ export class AppearanceModule extends BananaModule {
             this._apply();
             this._queueRepaintSample();
         });
-        // Apps repaint their header bars when the light/dark style, the
-        // accent color or the theme changes: read the color again.
+        // Apps repaint header bars on style, accent or theme changes: read again.
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         for (const key of ['color-scheme', 'accent-color', 'gtk-theme'])
             this.connections.connect(this._interface, `changed::${key}`, () => this._queueRepaintSample());
@@ -171,8 +165,7 @@ export class AppearanceModule extends BananaModule {
             return;
         this._watcher = new WindowWatcher();
         this._watcher.connect('changed', () => {
-            // Schedule the read first, so _target knows a color is coming
-            // and keeps the current look instead of flashing another one.
+            // Schedule first, so _target keeps the current look instead of flashing.
             this._queueSample();
             this._apply();
         });
@@ -216,7 +209,6 @@ export class AppearanceModule extends BananaModule {
         this._style.set(font ? `font-family: "${font}";` : '');
     }
 
-    // What the bar should look like right now.
     _target() {
         const stock = {clear: false, color: null, alpha: 0, blur: 0, text: null};
         if (this._forcedOpaque())
@@ -229,8 +221,7 @@ export class AppearanceModule extends BananaModule {
                 const dark = prefersDarkText(relativeLuminance(this._tint.r, this._tint.g, this._tint.b));
                 return {clear: true, color: this._tint, alpha: 1, blur: 0, text: dark ? 'dark' : 'light'};
             }
-            // The window's color is still being read: keep the look the bar
-            // has, instead of flashing the theme color in between.
+            // Color still being read: keep the current look, don't flash the theme color.
             if (this._sampler && this._lastTarget && this._timers?.has('sample'))
                 return this._lastTarget;
             return stock;
@@ -248,8 +239,7 @@ export class AppearanceModule extends BananaModule {
         if (style === 'transparent')
             return {clear: true, color: null, alpha: 0, blur: 0, text};
 
-        // Translucent: a light veil under dark text and a dark one under
-        // light text; without adaptive text, follow the Shell's light/dark style.
+        // Light veil under dark text, dark under light; without adaptive text, follow the Shell style.
         const lightVeil = text ? text === 'dark' : Main.getStyleVariant() === 'light';
         return {
             clear: true,
@@ -303,8 +293,7 @@ export class AppearanceModule extends BananaModule {
             !this._forcedOpaque());
     }
 
-    // Apps take a moment to repaint after a style change, some longer than
-    // others: read the color a few times over the next seconds.
+    // Apps repaint after a style change at different speeds: read a few times.
     _queueRepaintSample() {
         if (!this._timers || !this._tintWanted())
             return;
@@ -315,8 +304,7 @@ export class AppearanceModule extends BananaModule {
     _queueSample() {
         if (!this._timers || !this._tintWanted())
             return;
-        // A window seen before shows its color at once; a new one keeps the
-        // current look until it is read (see _target).
+        // Known windows show their color at once; new ones wait for the read (see _target).
         const window = this._watcher.touchingWindow;
         let switched = false;
         if (window !== this._tintWindow) {
@@ -355,9 +343,8 @@ export class AppearanceModule extends BananaModule {
     async _sample() {
         if (!this._tintWanted())
             return;
-        // A menu or dialog could cover the point, and while a window is
-        // dragged GNOME and tiling extensions draw dark snap previews over
-        // it: try again later (grab-op-end also triggers a sample).
+        // A menu, dialog or drag snap preview may cover the point: retry later
+        // (grab-op-end also samples).
         if (Main.panel.menuManager.activeMenu || Main.modalCount > 0 || this._grabbing) {
             this._timers.add('sample', SAMPLE_RETRY_DELAY, () => this._sample());
             return;
@@ -392,8 +379,7 @@ export class AppearanceModule extends BananaModule {
     }
 }
 
-// The color that appears most often (a stray pixel of text or an icon loses
-// to the header bar's own color); ties go to the first one.
+// Most frequent color, so stray text or icon pixels lose; ties go to the first.
 function mostCommonColor(colors) {
     if (!colors.length)
         return null;

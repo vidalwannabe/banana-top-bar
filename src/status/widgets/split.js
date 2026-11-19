@@ -1,11 +1,6 @@
-// Separate battery, Wi-Fi, sound and Bluetooth icons (split-system-indicators),
-// each with a short menu of its own, like the macOS menu bar.
-//
-// The icon is GNOME's own indicator, taken out of the Quick Settings icon
-// group and put in our button, so GNOME keeps updating it (signal strength,
-// charge, mute). It goes back to Quick Settings on disable or when its show-*
-// key turns off. The menu reuses GNOME's own toggles (Wi-Fi, Bluetooth) and
-// the mixer (volume), and ends with a shortcut to the matching Settings panel.
+// Separate battery, Wi-Fi, sound and Bluetooth icons, each with its own menu.
+// GNOME's own indicators move into our buttons (so they keep updating) and back
+// on disable; the menus reuse GNOME's toggles and mixer.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -23,8 +18,7 @@ import {addTooltip} from '../../shared/tooltip.js';
 const findToggle = (indicator, className) =>
     (indicator?.quickSettingsItems ?? []).find(t => t?.constructor?.name === className) ?? null;
 
-// What each split icon is made of. `indicator(qs)` is GNOME's indicator
-// actor; `toggle(qs)` the Quick Settings toggle the menu switch mirrors.
+// `indicator(qs)`: GNOME's indicator actor; `toggle(qs)`: the toggle the menu mirrors.
 const SPECS = [
     {
         name: 'wifi', key: 'show-wifi', title: () => _('Wi-Fi'),
@@ -94,8 +88,7 @@ class SplitIcon {
     _build() {
         const spec = this._spec;
         this.button.box.add_child(this._indicator);
-        // The button shows only while GNOME shows the indicator (no Wi-Fi
-        // device, no battery, Bluetooth off...) and the user wants it.
+        // Shown only while GNOME shows the indicator and the user wants it.
         this._watch(this._indicator, 'notify::visible', () => this._syncVisible());
         this._syncVisible();
 
@@ -149,8 +142,7 @@ class SplitIcon {
             }
         }
 
-        // Wi-Fi networks and Bluetooth devices: GNOME's own list, in Quick
-        // Settings, opened at that toggle's menu.
+        // Wi-Fi networks and Bluetooth devices: opens GNOME's own list in Quick Settings.
         if (toggle?.menu && !spec.percentage) {
             const more = new PopupMenu.PopupMenuItem(spec.name === 'wifi' ? _('Networks…') : _('Devices…'));
             more.connect('activate', () => this._openToggleMenu(toggle));
@@ -211,8 +203,7 @@ class SplitIcon {
         }
     }
 
-    // The audio outputs, the default one marked; picking one makes it the
-    // default.
+    // Audio outputs, default marked; picking one makes it the default.
     _addOutputs(menu) {
         const mixer = getMixerControl();
         const sinks = mixer.get_sinks?.() ?? [];
@@ -244,8 +235,7 @@ class SplitIcon {
             if (!sink || changing)
                 return;
             const max = mixer.get_vol_max_norm();
-            // Our own write-back must not fire: it would echo outside changes
-            // and set a muted sink to 0.
+            // Suppress our write-back: it would echo outside changes and zero a muted sink.
             changing = true;
             slider.value = sink.is_muted ? 0 : sink.volume / max;
             changing = false;
@@ -303,9 +293,8 @@ class SplitIcon {
     }
 }
 
-// Any other icon in the Quick Settings group (night light, camera,
-// microphone, location, and icons other extensions add there, such as
-// GSConnect): its own button that opens Quick Settings when clicked.
+// Any other Quick Settings icon (night light, camera, GSConnect...): a button that
+// opens Quick Settings.
 const OtherButton = GObject.registerClass({
     GTypeName: 'BananaStatusWidgetsOtherSplitButton',
 }, class OtherButton extends PanelMenu.Button {
@@ -344,9 +333,8 @@ class OtherIcon {
             this.onGone?.();
         });
         this._syncVisible();
-        // A stable name (saved order and hidden lists refer to it): the Quick
-        // Settings field holding it (_nightLight -> qs-nightlight), else its
-        // class; most stock classes are all named "Indicator".
+        // Stable name for saved lists: the Quick Settings field (_nightLight -> qs-nightlight),
+        // else the class (most stock ones are "Indicator").
         const qs = Main.panel.statusArea.quickSettings;
         const field = Object.keys(qs ?? {}).find(k => k.startsWith('_') && qs[k] === actor);
         const label = field ? field.slice(1) : (actor.constructor?.name || 'icon');
@@ -379,8 +367,7 @@ class OtherIcon {
 
 export class SplitIndicatorsWidget extends Widget {
     enable() {
-        // Strict, even spacing on the right while icons are separate (see
-        // stylesheet.d/status-widgets.css).
+        // Even spacing on the right while icons are separate (stylesheet.d/status-widgets.css).
         Main.panel.add_style_class_name(`${CSS_PREFIX}-split-icons`);
         this._icons = new Map();
         this._others = new Map(); // stock or foreign indicator -> OtherIcon
@@ -388,8 +375,7 @@ export class SplitIndicatorsWidget extends Widget {
         this._ready = false;
         for (const spec of SPECS)
             this.onSetting(spec.key, () => this._sync());
-        // The battery percentage is GNOME's own label inside the battery
-        // icon; our setting and GNOME's (Settings › Power) stay the same.
+        // The percentage is GNOME's label in the battery icon; our setting mirrors Settings › Power.
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
         this.onSetting('show-battery-percentage', () => this._syncPercentage(true));
         this.connections.connect(this._interface, 'changed::show-battery-percentage',
@@ -399,16 +385,14 @@ export class SplitIndicatorsWidget extends Widget {
         this.whenQuickSettingsReady(qs => {
             this._qs = qs;
             this._ready = true;
-            // With its icons moved out, Quick Settings would be an empty
-            // button; give it an icon of its own, like Control Center.
+            // Without its icons Quick Settings would be empty: give it an icon, like Control Center.
             this._ccIcon = new St.Icon({
                 icon_name: 'preferences-system-symbolic',
                 style_class: `system-status-icon ${CSS_PREFIX}-control-center-icon`,
             });
             qs._indicators.add_child(this._ccIcon);
-            // GNOME inserts icons from other extensions next to its
-            // brightness icon; once that one is split out the insert fails
-            // and the icon is lost (GSConnect). Insert at the start instead.
+            // GNOME inserts other extensions' icons next to its brightness icon, which fails
+            // once that is split out (GSConnect lost its icon): insert at the start.
             this._injections = new InjectionManager();
             this._injections.overrideMethod(qs, 'addExternalIndicator', original => function (...args) {
                 const brightness = this._brightness;
@@ -425,8 +409,7 @@ export class SplitIndicatorsWidget extends Widget {
             // Icons can join the group later (another extension enabled).
             this.connections.connect(qs._indicators, 'child-added', () => this.idle(() => this._sync()));
             this._sync();
-            // Extensions that connect to a service first (GSConnect) add their
-            // icon seconds later; look again then, in case it slipped by.
+            // Extensions that connect to a service first (GSConnect) add icons seconds later.
             for (const ms of [3000, 10000])
                 this.timeout(ms, () => {
                     this._sync();
@@ -481,8 +464,7 @@ export class SplitIndicatorsWidget extends Widget {
         if (!this._ready)
             return;
         for (const spec of SPECS) {
-            // A show-* key off hides the icon (it does not go back to Quick
-            // Settings): the icon exists whenever its indicator does.
+            // A show-* key off hides the icon rather than returning it to Quick Settings.
             const want = !!spec.indicator(this._qs);
             const have = this._icons.get(spec.name);
             have?.refreshVisible();
@@ -504,8 +486,7 @@ export class SplitIndicatorsWidget extends Widget {
                 continue;
             try {
                 const other = new OtherIcon(actor);
-                // Destroying our button while the icon inside it is being
-                // destroyed crashes GNOME Shell: drop it once that finished.
+                // Destroying our button while its icon is being destroyed crashes GNOME Shell: wait.
                 other.onGone = () => {
                     this._others?.delete(actor);
                     this._gone.add(other);
