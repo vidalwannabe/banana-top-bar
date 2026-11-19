@@ -49,3 +49,20 @@
 #panel.banana-top-bar #panelRight .panel-button .system-status-icon {
   padding: 0;
 }
+
+/* Separate icons on: every item on the right gets exactly the same room,
+   whatever its own structure or margins (ours, GNOME's, other extensions'
+   and ones that appear later): no icon margin or padding, the same side
+   padding on each button, 4 px between an icon and its own text. */
+#panel.banana-top-bar.banana-status-widgets-split-icons #panelRight .panel-button {
+  -natural-hpadding: 9px;
+  -minimum-hpadding: 6px;
+}
+#panel.banana-top-bar.banana-status-widgets-split-icons #panelRight .panel-button .system-status-icon {
+  margin: 0;
+  padding: 0;
+}
+#panel.banana-top-bar.banana-status-widgets-split-icons #panelRight .panel-button .panel-status-indicators-box,
+#panel.banana-top-bar.banana-status-widgets-split-icons #panelRight .panel-button .panel-status-menu-box {
+  spacing: 4px;
+}

@@ -20,12 +20,10 @@ const CLASS_TEXT = {
 const BLACK = {r: 0, g: 0, b: 0};
 const WHITE = {r: 255, g: 255, b: 255};
 
-// Tint sampling: first sample soon after a change, a second one after the
-// window's maximize / move animation settled, never more often than
-// SAMPLE_MIN_INTERVAL.
-const SAMPLE_FIRST_DELAY = 150;
-const SAMPLE_CONFIRM_DELAY = 700;
-const SAMPLE_MIN_INTERVAL = 400;
+// The color is read once the window stopped moving or resizing for this long
+// (a maximize animation takes about 250 ms), and once more a bit later.
+const SAMPLE_SETTLE_DELAY = 300;
+const SAMPLE_CONFIRM_DELAY = 1200;
 const SAMPLE_RETRY_DELAY = 1000;
 // How far below the window's top edge the header bar color is read (logical
 // px): past the header bar's 1 px top highlight, above its buttons' middle.
@@ -52,7 +50,8 @@ export class AppearanceModule extends BananaModule {
         this._sampler = null;
         this._tint = null;
         this._tintWindow = null;
-        this._lastSample = 0;
+        this._tintCache = new WeakMap();
+        this._tintCache = new WeakMap();
         this._overview = Main.overview.visible;
         this._appliedText = null;
         this._clear = false;
@@ -172,8 +171,10 @@ export class AppearanceModule extends BananaModule {
             return;
         this._watcher = new WindowWatcher();
         this._watcher.connect('changed', () => {
-            this._apply();
+            // Schedule the read first, so _target knows a color is coming
+            // and keeps the current look instead of flashing another one.
             this._queueSample();
+            this._apply();
         });
         this._watcher.connect('geometry-changed', () => this._queueSample());
     }
@@ -228,6 +229,10 @@ export class AppearanceModule extends BananaModule {
                 const dark = prefersDarkText(relativeLuminance(this._tint.r, this._tint.g, this._tint.b));
                 return {clear: true, color: this._tint, alpha: 1, blur: 0, text: dark ? 'dark' : 'light'};
             }
+            // The window's color is still being read: keep the look the bar
+            // has, instead of flashing the theme color in between.
+            if (this._sampler && this._lastTarget && this._timers?.has('sample'))
+                return this._lastTarget;
             return stock;
         }
 
@@ -265,6 +270,7 @@ export class AppearanceModule extends BananaModule {
             this.log.error('cannot work out the bar style', e);
             target = {clear: false, color: null, alpha: 0, blur: 0, text: null};
         }
+        this._lastTarget = target;
 
         if (target.clear !== this._clear) {
             if (target.clear)
@@ -309,12 +315,20 @@ export class AppearanceModule extends BananaModule {
     _queueSample() {
         if (!this._timers || !this._tintWanted())
             return;
-        if (this._watcher.touchingWindow !== this._tintWindow)
-            this._tint = null;
-        const wait = Math.max(SAMPLE_FIRST_DELAY,
-            this._lastSample + SAMPLE_MIN_INTERVAL - Date.now());
-        this._timers.add('sample', wait, () => this._sample());
+        // A window seen before shows its color at once; a new one keeps the
+        // current look until it is read (see _target).
+        const window = this._watcher.touchingWindow;
+        let switched = false;
+        if (window !== this._tintWindow) {
+            this._tintWindow = window;
+            this._tint = this._tintCache.get(window) ?? null;
+            switched = true;
+        }
+        // Restarted by every move or resize, so it runs once things settle.
+        this._timers.add('sample', SAMPLE_SETTLE_DELAY, () => this._sample());
         this._timers.add('sample-confirm', SAMPLE_CONFIRM_DELAY, () => this._sample());
+        if (switched && this._tint)
+            this._apply();
     }
 
     // Points on the window's header bar, just below the bar.
@@ -353,25 +367,20 @@ export class AppearanceModule extends BananaModule {
             return;
         const {window, points} = target;
         const sampler = this._sampler;
-        this._lastSample = Date.now();
-        const colors = [];
-        for (const [x, y] of points) {
-            try {
-                const c = await sampler.pick(x, y);
-                if (c)
-                    colors.push(c);
-            } catch (e) {
-                this.log.warn('cannot read the color under the bar', e);
-            }
-            if (sampler !== this._sampler)
-                return;
+        let colors = null;
+        try {
+            colors = await sampler.pickMany(points);
+        } catch (e) {
+            this.log.warn('cannot read the color under the bar', e);
         }
-        const color = mostCommonColor(colors);
+        const color = mostCommonColor((colors ?? []).filter(Boolean));
         // The module or the tint may have been turned off meanwhile.
         if (sampler !== this._sampler || !this._tintWanted())
             return;
         if (window !== this._watcher.touchingWindow)
             return;
+        if (color)
+            this._tintCache.set(window, color);
         const same = color && this._tint &&
             color.r === this._tint.r && color.g === this._tint.g && color.b === this._tint.b;
         this._tintWindow = window;

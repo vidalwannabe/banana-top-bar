@@ -365,6 +365,9 @@ class OtherIcon {
 
 export class SplitIndicatorsWidget extends Widget {
     enable() {
+        // Strict, even spacing on the right while icons are separate (see
+        // stylesheet.d/status-widgets.css).
+        Main.panel.add_style_class_name(`${CSS_PREFIX}-split-icons`);
         this._icons = new Map();
         this._others = new Map(); // stock or foreign indicator -> OtherIcon
         this._gone = new Set(); // buttons whose icon was destroyed, to drop
@@ -420,6 +423,7 @@ export class SplitIndicatorsWidget extends Widget {
 
     disable() {
         super.disable();
+        Main.panel.remove_style_class_name(`${CSS_PREFIX}-split-icons`);
         for (const icon of [...(this._icons?.values() ?? [])].reverse()) {
             try {
                 icon.destroy();
