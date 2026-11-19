@@ -4,11 +4,13 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
+import {ActionsMenuSource} from './actions.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
 
 // Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
-// gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu).
+// gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu),
+// then a GTK app's standard actions (actions.js).
 // Dialogs without a menu use their parent's. Emits 'menu-changed' (backend, window).
 
 const GTK_PROPS = [
@@ -125,6 +127,9 @@ export class MenuBackend extends Signals.EventEmitter {
             const entry = this._registrarEntry(window);
             if (entry)
                 return `dbusmenu:${entry.service}:${entry.path}`;
+            // Hamburger-only GTK apps: their standard actions.
+            if (bus && (window.gtk_application_object_path || window.gtk_window_object_path))
+                return `actions:${bus}:${window.gtk_application_object_path ?? ''}:${window.gtk_window_object_path ?? ''}`;
         } catch (e) {
             log.error('reading window menu properties failed:', e);
         }
@@ -145,6 +150,13 @@ export class MenuBackend extends Signals.EventEmitter {
             const entry = this._registrarEntry(window);
             if (entry)
                 return new DBusMenuSource(entry.service, entry.path);
+            if (window.gtk_unique_bus_name) {
+                return new ActionsMenuSource({
+                    busName: window.gtk_unique_bus_name,
+                    applicationPath: window.gtk_application_object_path || null,
+                    windowPath: window.gtk_window_object_path || null,
+                });
+            }
         } catch (e) {
             log.error('creating a menu source failed:', e);
         }
