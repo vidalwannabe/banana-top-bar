@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import {MenuSource} from '../model.js';
 import {makeLogger} from '../../shared/log.js';
 import {Debouncer, DEBOUNCE_MS, makeItem, gtkAccelToLabel} from './util.js';
-import {readAppMenu, findDomain, menuLabels, translate} from './uifile.js';
+import {readAppMenu, findDomain, menuLabels, translate, isAccel, normalizeLabel} from './uifile.js';
 import {readCgroup} from './registrar.js';
 
 // GTK apps with only a hamburger menu: that menu, read from the app's GtkBuilder
@@ -141,6 +141,7 @@ export function prefetchMenu(pid, appId) {
             } catch {}
             menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId,
                 appId?.split('.').pop().toLowerCase()], pid, menuLabels(menu.items));
+            menu.settingsAccels = settingsAccels(appId, pid);
         }
         return menu;
     }).catch(() => null).then(menu => {
@@ -157,6 +158,50 @@ export function prefetchMenu(pid, appId) {
 }
 
 const log = makeLogger('menu-backend');
+
+const MAX_SCHEMAS = 16;
+
+// Accelerators in the app's own GSettings schemas (e.g. org.gnome.Ptyxis.Shortcuts
+// new-tab), by key name: {key: accel}. Flatpak apps: their schemas' defaults.
+export function settingsAccels(appId, pid) {
+    const out = {};
+    if (!appId || !/^[\w.-]+$/.test(appId))
+        return out;
+    const sources = [];
+    try {
+        const sandboxed = `/proc/${pid}/root/app/share/glib-2.0/schemas`;
+        if (pid > 0 && GLib.file_test(`${sandboxed}/gschemas.compiled`, GLib.FileTest.EXISTS))
+            sources.push([Gio.SettingsSchemaSource.new_from_directory(sandboxed, null, false), false]);
+    } catch {}
+    const host = Gio.SettingsSchemaSource.get_default();
+    if (host)
+        sources.push([host, true]);
+    for (const [source, live] of sources) {
+        let ids = [];
+        try {
+            const [nonReloc] = source.list_schemas(false);
+            ids = nonReloc.filter(id => id === appId || id.startsWith(`${appId}.`)).slice(0, MAX_SCHEMAS);
+        } catch {}
+        for (const id of ids) {
+            try {
+                const schema = source.lookup(id, false);
+                const settings = live ? new Gio.Settings({settings_schema: schema}) : null;
+                for (const key of schema.list_keys()) {
+                    const k = schema.get_key(key);
+                    if (k.get_value_type().dup_string() !== 's')
+                        continue;
+                    const value = (settings ? settings.get_value(key) : k.get_default_value()).get_string()[0];
+                    if (isAccel(value))
+                        out[key] ??= value;
+                }
+                settings?.run_dispose();
+            } catch {}
+        }
+        if (Object.keys(out).length)
+            break;
+    }
+    return out;
+}
 
 export class ActionsMenuSource extends MenuSource {
     constructor(params) {
@@ -290,6 +335,16 @@ export class ActionsMenuSource extends MenuSource {
             force = true;
         }
         const targets = new Map();
+        this._actionCount = new Map();
+        const count = entries => entries.forEach(e => {
+            if (e.section)
+                count(e.section);
+            else if (e.children)
+                count(e.children);
+            else if (e.action)
+                this._actionCount.set(e.action, (this._actionCount.get(e.action) ?? 0) + 1);
+        });
+        count(this._menu?.items ?? []);
         const items = this._menu
             ? this._fromMenu(this._menu.items, 'ui', targets, new Set())
             : this._fromKnown(targets);
@@ -340,6 +395,14 @@ export class ActionsMenuSource extends MenuSource {
         return out;
     }
 
+    // The app's own shortcut for a menu entry: the item's accel attribute, its
+    // .ui shortcuts (by action, then by shortcuts-window title), its GSettings key.
+    _shortcutFor(entry, name) {
+        const s = this._menu?.shortcuts;
+        return entry.accel || s?.actions[entry.action] || this._menu?.settingsAccels?.[name] ||
+            s?.titles[normalizeLabel(entry.label)] || null;
+    }
+
     _item(id, label, entry, targets, accels) {
         const name = entry.action?.slice(entry.action.indexOf('.') + 1);
         // The app menu has Quit already.
@@ -363,14 +426,19 @@ export class ActionsMenuSource extends MenuSource {
             if (!enabled && entry.hiddenWhen === 'action-disabled')
                 return null;
             const item = makeItem({id, label, action: entry.action, enabled,
-                accel: gtkAccelToLabel(entry.accel)});
+                accel: gtkAccelToLabel(this._shortcutFor(entry, name))});
             applyState(item, e.group.get_action_state(e.name), target);
             targets.set(id, {group: e.group, name: e.name, target});
             return item;
         }
-        if (entry.hiddenWhen === 'action-missing' || entry.target !== null || !this._sendAccel)
+        if (entry.hiddenWhen === 'action-missing' || !this._sendAccel)
             return null;
-        const accel = entry.accel || STANDARD_ACCELS[name];
+        // With a target, only the app's own shortcut for an action used once
+        // (it runs the action's default, e.g. Ptyxis's New Tab profile).
+        const own = this._shortcutFor(entry, name);
+        if (entry.target !== null && !(own && this._actionCount.get(entry.action) === 1))
+            return null;
+        const accel = own || (entry.target === null ? STANDARD_ACCELS[name] : null);
         if (!accel || accels.has(accel))
             return null;
         accels.add(accel);

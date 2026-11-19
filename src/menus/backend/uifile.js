@@ -361,12 +361,18 @@ function listDir(path) {
 }
 
 // The process's primary menu, or null: {domain, items}.
+// The process's primary menu, or null: {domain, items, shortcuts} (see parseShortcuts).
 export async function readAppMenu(pid, cancellable, appId = null) {
     const menus = [];
+    const shortcuts = {actions: {}, titles: {}};
     let domain = null;
     for (const file of resourceFiles(pid, appId)) {
         for (const {xml} of await readUiFiles(file, cancellable)) {
-            if (!xml || !xml.includes('<menu'))
+            if (!xml)
+                continue;
+            if (xml.includes('Shortcut'))
+                parseShortcuts(xml, shortcuts);
+            if (!xml.includes('<menu'))
                 continue;
             const parsed = parseMenus(xml);
             domain ??= parsed.domain;
@@ -374,7 +380,58 @@ export async function readAppMenu(pid, cancellable, appId = null) {
         }
     }
     const menu = pickPrimaryMenu(menus);
-    return menu ? {domain, items: menu.items} : null;
+    return menu ? {domain, items: menu.items, shortcuts} : null;
+}
+
+// Shortcuts a GtkBuilder file declares, into `out` (first one wins):
+// actions: {'win.new-tab': accel}, from GtkShortcut "action(...)" triggers and
+// GtkShortcutsShortcut action-name; titles: {normalized title: accel}, from
+// shortcuts windows (their titles often match menu labels).
+export function parseShortcuts(xml, out = {actions: {}, titles: {}}) {
+    const property = (body, name) => {
+        const m = new RegExp(`<property name="${name}"[^>]*>([^<]*)<`).exec(body);
+        return m ? unescape(m[1]).trim() : null;
+    };
+    const objects = /<object class="(GtkShortcut|GtkShortcutsShortcut)"[^>]*>([\s\S]*?)<\/object>/g;
+    for (const [, cls, body] of xml.matchAll(objects)) {
+        if (cls === 'GtkShortcut') {
+            const accel = firstAccel(property(body, 'trigger'), '|');
+            const action = /^action\(([\w.-]+)\)$/.exec(property(body, 'action') ?? '')?.[1];
+            if (accel && action)
+                out.actions[action] ??= accel;
+            continue;
+        }
+        const accel = firstAccel(property(body, 'accelerator'), ' ');
+        if (!accel)
+            continue;
+        const action = property(body, 'action-name');
+        if (action)
+            out.actions[action] ??= accel;
+        const title = normalizeLabel(property(body, 'title'));
+        if (title)
+            out.titles[title] ??= accel;
+    }
+    return out;
+}
+
+// One plain GTK accelerator from a list, or null ('<ctrl>0...8' ranges are not one).
+function firstAccel(text, separator) {
+    const accel = (text ?? '').split(separator).map(s => s.trim()).find(Boolean);
+    return accel && isAccel(accel) ? accel : null;
+}
+
+// A GTK accelerator: modifiers and a key, or a bare key that is clearly one
+// (settings strings like 'default' are not).
+export function isAccel(text) {
+    const m = /^((?:<[A-Za-z0-9_]+>)*)([A-Za-z0-9_]+)$/.exec(text ?? '');
+    return !!m && (m[1] !== '' || m[2].length === 1 || BARE_KEYS.test(m[2]));
+}
+
+const BARE_KEYS = /^(F\d{1,2}|Delete|Escape|Return|Home|End|Page_Up|Page_Down|Insert|BackSpace|Menu|Left|Right|Up|Down)$/;
+
+// 'Set as _Background…' -> 'set as background'.
+export function normalizeLabel(label) {
+    return (label ?? '').replace(/_/g, '').replace(/(…|\.\.\.)$/, '').trim().toLowerCase();
 }
 
 // Toolkit catalogs an app process also loads; never the app's own domain.
