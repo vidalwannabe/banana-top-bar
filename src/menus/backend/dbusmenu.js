@@ -28,7 +28,11 @@ export class DBusMenuSource extends MenuSource {
         this._destroyed = false;
         // DBusMenu id -> {props: {name: GLib.Variant}, children: [ids]}
         this._nodes = new Map();
-        this._opened = new Set(); // ids told "opened", to send "closed" later
+        this._opened = new Set(); // label paths told "opened", to send "closed" later
+        // Label paths (stable when ids are not): MenuItem -> {key}, and
+        // id or path key -> {key, id} for the current tree.
+        this._paths = new WeakMap();
+        this._idPaths = new Map();
         this._root = [];
         this._byId = new Map(); // MenuItem id -> MenuItem of the current tree
         this._icons = new Map(); // DBusMenu id -> [key, Gio.Icon]
@@ -63,34 +67,72 @@ export class DBusMenuSource extends MenuSource {
         return this._root;
     }
 
+    // Firefox renumbers every item when a menu changes (on 'opened' too), so
+    // the UI can hold stale ids: those resolve by label path, after a fresh
+    // layout when ours may be behind. Events stay in order ('clicked' before
+    // the 'closed' of its menu).
     activate(item) {
-        this._sendEvent(item, 'clicked');
+        this._queueEvent(async () => {
+            if (this._resolveId(item, false) === null || this._layoutBehind())
+                await this._fetchLayout(0).catch(e => this._logCallError('GetLayout', e));
+            return this._resolveId(item);
+        }, 'clicked');
     }
 
     // Optional hook (not yet in model.js): the submenu of `item` closed.
     aboutToHide(item) {
-        const id = this._dbusId(item);
-        if (id !== null && this._opened.delete(id))
-            this._sendEvent(item, 'closed');
+        const path = this._pathOf(item);
+        if (path && this._opened.delete(path.key))
+            this._queueEvent(() => this._resolveId(item), 'closed');
     }
 
-    _sendEvent(item, type) {
-        const id = this._dbusId(item);
-        if (id === null || this._destroyed)
+    // Sends Event(type) to the id `resolve()` gives, after earlier events.
+    _queueEvent(resolve, type) {
+        if (this._destroyed)
             return;
-        this._call('Event', new GLib.Variant('(isvu)',
-            [id, type, new GLib.Variant('i', 0), this._timestamp()]), null)
-            .catch(e => this._logCallError(`Event ${type}`, e));
+        const time = this._timestamp();
+        this._events = (this._events ?? Promise.resolve()).then(async () => {
+            const id = await resolve();
+            if (id === null || this._destroyed)
+                return;
+            await this._call('Event', new GLib.Variant('(isvu)',
+                [id, type, new GLib.Variant('i', 0), time]), null);
+        }).catch(e => this._logCallError(`Event ${type}`, e));
+    }
+
+    // A LayoutUpdated not merged yet.
+    _layoutBehind() {
+        return this._pendingLayouts.size > 0 || this._layoutFetcher._id !== 0;
+    }
+
+    _pathOf(item) {
+        return item ? this._paths.get(item) ?? this._idPaths.get(String(item.id)) ?? null : null;
+    }
+
+    // The item's current DBusMenu id: its own if still there with the same
+    // label, else the item at the same label path (stale, renumbered ids).
+    _resolveId(item, byPath = true) {
+        const own = this._dbusId(item);
+        if (own !== null && str(this._nodes.get(own).props['label']) === (item.label ?? null))
+            return own;
+        if (own !== null && item.type === 'separator')
+            return own;
+        if (!byPath)
+            return null;
+        const path = this._pathOf(item);
+        return path ? this._idPaths.get(path.key)?.id ?? null : null;
     }
 
     async aboutToShow(item) {
-        const id = this._dbusId(item);
+        const id = this._resolveId(item);
         if (id === null || this._destroyed)
             return false;
         // 'opened' first, in parallel with AboutToShow: apps that fill menus
         // on it (Firefox) start one round trip earlier.
-        this._opened.add(id);
-        this._sendEvent(item, 'opened');
+        const path = this._pathOf(item);
+        if (path)
+            this._opened.add(path.key);
+        this._queueEvent(() => id, 'opened');
         let needUpdate = false;
         try {
             const reply = await this._call('AboutToShow', new GLib.Variant('(i)', [id]), '(b)');
@@ -106,14 +148,14 @@ export class DBusMenuSource extends MenuSource {
             return false;
         const before = treeSignature(item.children ?? []);
         try {
-            await this._fetchLayout(id, item.id);
+            await this._fetchLayout(id, String(id));
         } catch (e) {
             this._logCallError('GetLayout', e);
             return false;
         }
         if (this._destroyed)
             return false;
-        const fresh = this._byId.get(item.id);
+        const fresh = this._byId.get(String(id));
         if (fresh && fresh !== item)
             item.children = fresh.children;
         return treeSignature(item.children ?? []) !== before;
@@ -308,25 +350,31 @@ export class DBusMenuSource extends MenuSource {
         const byId = new Map();
         const budget = {left: MAX_ITEMS};
         const rootNode = this._nodes.get(0);
-        this._root = rootNode ? this._buildChildren(rootNode, 0, byId, budget) : [];
+        this._idPaths = new Map();
+        this._root = rootNode ? this._buildChildren(rootNode, 0, byId, budget, '') : [];
         this._byId = byId;
         if (emit && treeSignature(this._root, quietItemId) !== treeSignature(oldRoot, quietItemId))
             this.emit('changed');
     }
 
-    _buildChildren(node, depth, byId, budget) {
+    _buildChildren(node, depth, byId, budget, parentKey) {
         const items = [];
+        const seen = new Map(); // label -> count, for repeated labels
         for (const childId of node.children) {
             if (budget.left-- <= 0)
                 break;
-            const item = this._buildItem(childId, depth, byId, budget);
+            const label = str(this._nodes.get(childId)?.props['label']) ?? '';
+            const n = seen.get(label) ?? 0;
+            seen.set(label, n + 1);
+            const key = `${parentKey}\u0001${label}\u0002${n}`;
+            const item = this._buildItem(childId, depth, byId, budget, key);
             if (item)
                 items.push(item);
         }
         return tidySeparators(items);
     }
 
-    _buildItem(id, depth, byId, budget) {
+    _buildItem(id, depth, byId, budget, key) {
         const node = this._nodes.get(id);
         if (!node)
             return null;
@@ -338,6 +386,10 @@ export class DBusMenuSource extends MenuSource {
             enabled: bool(p['enabled'], true),
         });
         byId.set(item.id, item);
+        const path = {key, id};
+        this._paths.set(item, path);
+        this._idPaths.set(item.id, path);
+        this._idPaths.set(key, path);
         if (itemType === 'separator') {
             item.type = 'separator';
             return item;
@@ -358,7 +410,7 @@ export class DBusMenuSource extends MenuSource {
         if (str(p['children-display']) === 'submenu' || node.children.length > 0) {
             item.type = 'submenu';
             if (depth + 1 < MAX_DEPTH)
-                item.children = this._buildChildren(node, depth + 1, byId, budget);
+                item.children = this._buildChildren(node, depth + 1, byId, budget, key);
         }
         return item;
     }
