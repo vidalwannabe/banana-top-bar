@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import {ActionsMenuSource} from '../actions.js';
-import {parseMenus, pickPrimaryMenu} from '../uifile.js';
+import {parseMenus, pickPrimaryMenu, embedded, menuLabels} from '../uifile.js';
 import {assertEqual, labels, newSessionConnection, until} from './helpers.js';
 
 const UI = `<interface domain="demo"><menu id="tab_menu"><section><item>
@@ -13,6 +13,31 @@ const UI = `<interface domain="demo"><menu id="tab_menu"><section><item>
 <attribute name="action">app.about</attribute></item></section></menu></interface>`;
 
 export const tests = {
+    singleQuotesAndTies() {
+        // Disks writes id='app-menu'; System Monitor has a small and a big tab menu.
+        const {menus} = parseMenus(`<interface domain='d'><menu id='small'><section><item>
+<attribute name='label'>_About</attribute><attribute name="action">app.about</attribute></item></section></menu>
+<menu id="big"><item><attribute name="label">Refresh</attribute><attribute name="action">win.refresh</attribute></item>
+<item><attribute name="label">_About</attribute><attribute name="action">app.about</attribute></item></menu></interface>`);
+        assertEqual(menus.map(m => m.id), ['small', 'big']);
+        assertEqual(menus[0].items[0].section[0].label, '_About');
+        assertEqual(pickPrimaryMenu(menus).id, 'big');
+        assertEqual(menuLabels(menus[1].items).map(l => l.label), ['Refresh', '_About']);
+    },
+
+    embeddedTemplates() {
+        // Rust apps keep templates as plain strings in .rodata, next to other data.
+        const enc = new TextEncoder();
+        const xml = '<interface><menu id="primary_menu"><item><attribute name="label">Ação</attribute>' +
+            '<attribute name="action">app.about</attribute></item></menu></interface>';
+        const data = new Uint8Array([0xff, 0, ...enc.encode('<interface><object/></interface>'), 1, 2,
+            ...enc.encode(xml), 0xfe]);
+        const found = embedded(data);
+        assertEqual(found.length, 1);
+        assertEqual(found[0].xml, xml);
+        assertEqual(parseMenus(found[0].xml).menus[0].items[0].label, 'Ação');
+    },
+
     parsesBuilderMenus() {
         const {domain, menus} = parseMenus(UI);
         assertEqual(domain, 'demo');

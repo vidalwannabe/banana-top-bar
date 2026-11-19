@@ -12,6 +12,8 @@
 # BANANA_SMOKE_DCONF=file loads a `dconf dump /` style file before start.
 # Inside BANANA_SMOKE_SCRIPT, `shot file.png` saves a screenshot.
 # BANANA_SMOKE_X11=1 starts the Shell with Xwayland (for X11 apps).
+# BANANA_SMOKE_MONITORS="1920x1080 1280x720" sets the virtual monitors
+# (default: one 1920x1080).
 # BANANA_SMOKE_SET="key value;key value" changes extension settings one by
 # one (a second apart) after the enable/disable cycle, e.g.
 #   BANANA_SMOKE_SET="autohide-mode 'always';autohide-mode 'never'" scripts/smoke-test.sh
@@ -48,7 +50,8 @@ dbus-run-session -- bash -c '
     gsettings set org.gnome.shell enabled-extensions "[\"'"$UUID"'\", \"smoke-helper@banana-top-bar\"$EXTRA_LIST]"
     WD=banana-smoke-$$
     X11FLAG=--no-x11; [ "${BANANA_SMOKE_X11:-}" = 1 ] && X11FLAG=
-    gnome-shell --headless --wayland $X11FLAG --virtual-monitor 1920x1080 \
+    MONS=; for m in ${BANANA_SMOKE_MONITORS:-1920x1080}; do MONS="$MONS --virtual-monitor $m"; done
+    gnome-shell --headless --wayland $X11FLAG $MONS \
         --wayland-display "$WD" > "'"$TMP"'/shell.log" 2>&1 &
     pid=$!
     call() { gdbus call --session --dest org.gnome.Shell.Extensions \

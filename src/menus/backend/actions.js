@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 import {MenuSource} from '../model.js';
 import {makeLogger} from '../../shared/log.js';
 import {Debouncer, DEBOUNCE_MS, makeItem, gtkAccelToLabel} from './util.js';
-import {readAppMenu, findDomain, translate} from './uifile.js';
+import {readAppMenu, findDomain, menuLabels, translate} from './uifile.js';
 
 // GTK apps with only a hamburger menu: that menu, read from the app's GtkBuilder
 // files (uifile.js), becomes the bar's Options menu. Exported actions (org.gtk.Actions)
@@ -20,7 +20,7 @@ const STANDARD_ACCELS = {
     'find-replace': '<Control>h', 'begin-replace': '<Control>h',
     'select-all': '<Control>a', 'copy': '<Control>c', 'cut': '<Control>x', 'paste': '<Control>v',
     'zoom-in': '<Control>plus', 'zoom-out': '<Control>minus', 'zoom-reset': '<Control>0',
-    'reload': '<Control>r', 'refresh': '<Control>r',
+    'reload': '<Control>r', 'refresh': '<Control>r', 'trash': 'Delete', 'move-to-trash': 'Delete',
     'fullscreen': 'F11', 'unfullscreen': 'F11', 'toggle-fullscreen': 'F11',
     'preferences': '<Control>comma', 'show-preferences': '<Control>comma',
     'show-help-overlay': '<Control>question', 'alternate-help-overlay': '<Control>question',
@@ -74,13 +74,14 @@ export function prefetchMenu(pid, appId) {
     let promise = menuCache.get(pid);
     if (promise)
         return promise;
-    promise = readAppMenu(pid, null).then(menu => {
+    promise = readAppMenu(pid, null, appId).then(menu => {
         if (menu) {
             let exe = null;
             try {
                 exe = GLib.path_get_basename(GLib.file_read_link(`/proc/${pid}/exe`));
             } catch {}
-            menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId], pid);
+            menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId,
+                appId?.split('.').pop().toLowerCase()], pid, menuLabels(menu.items));
         }
         return menu;
     }).catch(() => null).then(menu => {

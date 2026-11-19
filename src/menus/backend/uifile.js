@@ -6,11 +6,12 @@ import Gio from 'gi://Gio';
 
 const MAX_UI_FILES = 80;
 const MAX_UI_BYTES = 512 * 1024;
+const MAX_FILES = 16;
 
 // GtkBuilder XML -> {domain, menus: [{id, items}]}; item: {label, action, target,
 // hiddenWhen, context, children (submenu)} or {section: [...]}.
 export function parseMenus(xml) {
-    const domain = /<interface[^>]*\bdomain="([^"]+)"/.exec(xml)?.[1] ?? null;
+    const domain = prop(/<interface\b([^>]*)>/.exec(xml)?.[1] ?? '', 'domain') || null;
     const menus = [];
     const tagRe = /<(\/?)(menu|section|submenu|item|attribute|link)\b([^>]*?)(\/?)>|<!--[\s\S]*?-->/g;
     const stack = [];
@@ -86,7 +87,7 @@ function toItem(entry) {
 }
 
 function prop(rest, name) {
-    return new RegExp(`\\b${name}="([^"]*)"`).exec(rest)?.[1] ?? null;
+    return new RegExp(`\\b${name}=(["'])(.*?)\\1`).exec(rest)?.[2] ?? null;
 }
 
 function unescape(s) {
@@ -94,33 +95,42 @@ function unescape(s) {
         .replace(/&apos;/g, "'").replace(/&amp;/g, '&');
 }
 
-// The hamburger menu: the one with the most About/Preferences/Shortcuts-like actions.
+// The hamburger menu: the one with the most About/Preferences/Shortcuts-like
+// actions; on a tie the bigger one (System Monitor's per-tab menus).
 export function pickPrimaryMenu(menus) {
     const MARKERS = /\.(about|preferences|settings|show-preferences|show-help-overlay|shortcuts|help|quit|new-window)$/;
-    let best = null, bestScore = 0;
+    let best = null, bestScore = 0, bestSize = 0;
     for (const menu of menus) {
-        let score = 0;
+        let score = 0, size = 0;
         const visit = items => items.forEach(i => {
-            if (i.section)
+            if (i.section) {
                 visit(i.section);
-            else if (i.action && MARKERS.test(i.action))
-                score++;
+            } else if (i.action) {
+                size++;
+                if (MARKERS.test(i.action))
+                    score++;
+            }
             if (i.children)
                 visit(i.children);
         });
         visit(menu.items);
         if (/primary|main|app|hamburger/i.test(menu.id))
             score += 0.5;
-        if (score > bestScore) {
+        if (score > bestScore || (score === bestScore && size > bestSize)) {
             best = menu;
             bestScore = score;
+            bestSize = size;
         }
     }
     return bestScore >= 1 ? best : null;
 }
 
 const MAX_SECTION_BYTES = 64 * 1024 * 1024;
+const MAX_RODATA_BYTES = 16 * 1024 * 1024;
+const MAX_EMBEDDED = 64;
+const GVDB_MAGIC = 'GVariant\0\0\0\0\0\0\0\0';
 const decoder = new TextDecoder();
+const latin1 = new TextDecoder('latin1');
 
 Gio._promisify(Gio.InputStream.prototype, 'read_bytes_async');
 Gio._promisify(Gio.File.prototype, 'read_async');
@@ -150,7 +160,8 @@ async function readAt(stream, offset, count, cancellable) {
     return out;
 }
 
-// The data of an ELF file's ".gresource.*" sections, as `gresource` finds them.
+// An ELF file's ".gresource.*" sections, as `gresource` finds them; without
+// them, its .rodata (Rust apps embed bundles and templates there).
 async function elfResourceSections(stream, cancellable) {
     const ident = await readAt(stream, 0, 64, cancellable);
     if (!ident || ident[0] !== 0x7f || ident[1] !== 0x45 || ident[2] !== 0x4c || ident[3] !== 0x46)
@@ -184,25 +195,50 @@ async function elfResourceSections(stream, cancellable) {
         return [];
     const nameOf = at => decoder.decode(names.subarray(at, names.indexOf(0, at)));
     const SHT_NOBITS = 8;
+    const usable = s => s.type !== SHT_NOBITS && s.size && s.size <= MAX_SECTION_BYTES;
     const found = [];
     for (const s of sections) {
-        if (s.type === SHT_NOBITS || !s.size || s.size > MAX_SECTION_BYTES ||
-            !nameOf(s.name).startsWith('.gresource.'))
+        if (!usable(s) || !nameOf(s.name).startsWith('.gresource.'))
             continue;
         // eslint-disable-next-line no-await-in-loop
         const data = await readAt(stream, s.offset, s.size, cancellable);
         if (data)
-            found.push(data);
+            found.push({resource: data});
+    }
+    const rodata = sections.find(s => usable(s) && s.size <= MAX_RODATA_BYTES && nameOf(s.name) === '.rodata');
+    if (!found.length && rodata) {
+        const data = await readAt(stream, rodata.offset, rodata.size, cancellable);
+        if (data)
+            found.push(...embedded(data));
     }
     return found;
 }
 
-// The GResources in a .gresource file or an ELF binary, read in this process
-// (none registered globally).
+// GResource bundles ({resource}) and inline <interface> templates ({xml}) in raw data.
+export function embedded(data) {
+    const text = latin1.decode(data); // one char per byte: indexes are offsets
+    const found = [];
+    for (let at = text.indexOf(GVDB_MAGIC); at >= 0 && found.length < MAX_EMBEDDED;
+        at = text.indexOf(GVDB_MAGIC, at + 1))
+        found.push({resource: data.subarray(at)});
+    for (let at = text.indexOf('<interface'); at >= 0 && found.length < MAX_EMBEDDED;) {
+        const end = text.indexOf('</interface>', at);
+        if (end < 0)
+            break;
+        const xml = text.slice(at, end);
+        if (end - at <= MAX_UI_BYTES && xml.includes('<menu'))
+            found.push({xml: decoder.decode(data.subarray(at, end + '</interface>'.length))});
+        at = text.indexOf('<interface', end);
+    }
+    return found;
+}
+
+// The GResources ({resource}) and inline templates ({xml}) in a .gresource file
+// or an ELF binary, read in this process (none registered globally).
 async function loadResources(path, cancellable) {
     if (path.endsWith('.gresource')) {
         try {
-            return [Gio.Resource.load(path)];
+            return [{resource: Gio.Resource.load(path)}];
         } catch {
             return [];
         }
@@ -210,10 +246,12 @@ async function loadResources(path, cancellable) {
     let stream;
     try {
         stream = await Gio.File.new_for_path(path).read_async(GLib.PRIORITY_LOW, cancellable);
-        const sections = await elfResourceSections(stream, cancellable);
-        return sections.flatMap(data => {
+        const found = await elfResourceSections(stream, cancellable);
+        return found.flatMap(f => {
+            if (f.xml)
+                return [f];
             try {
-                return [Gio.Resource.new_from_data(new GLib.Bytes(data))];
+                return [{resource: Gio.Resource.new_from_data(new GLib.Bytes(f.resource))}];
             } catch {
                 return [];
             }
@@ -257,12 +295,13 @@ function lookupText(resource, path) {
     }
 }
 
-// [{path, xml}] for each GtkBuilder file in the file's GResources.
+// [{path, xml}] for each GtkBuilder file in the file's GResources and templates.
 export async function readUiFiles(file, cancellable = null) {
-    const resources = await loadResources(file, cancellable);
-    return resources.flatMap(r => uiPaths(r).map(path => ({r, path})))
+    const found = await loadResources(file, cancellable);
+    return found.flatMap(f => f.xml ? [{path: null, xml: f.xml}]
+        : uiPaths(f.resource).map(path => ({r: f.resource, path})))
         .slice(0, MAX_UI_FILES)
-        .map(({r, path}) => ({path, xml: lookupText(r, path)}));
+        .map(({r, path, xml}) => ({path, xml: xml ?? lookupText(r, path)}));
 }
 
 function readText(path) {
@@ -274,8 +313,9 @@ function readText(path) {
     }
 }
 
-// Files holding the process's GResources: its executable and mapped .gresource files.
-export function resourceFiles(pid) {
+// Files holding the process's GResources: its executable, mapped .gresource files
+// and those in its data dirs (/usr/share/<app id>, Flatpak's /app/share/<app id>).
+export function resourceFiles(pid, appId = null) {
     const files = new Set();
     const root = `/proc/${pid}/root`;
     const onHost = path => {
@@ -287,23 +327,43 @@ export function resourceFiles(pid) {
         const inRoot = `${root}${path}`;
         return GLib.file_test(inRoot, GLib.FileTest.IS_REGULAR) ? inRoot : null;
     };
+    let exe = null;
     try {
-        files.add(onHost(GLib.file_read_link(`/proc/${pid}/exe`)));
+        exe = GLib.file_read_link(`/proc/${pid}/exe`);
+        files.add(onHost(exe));
     } catch {}
     for (const line of (readText(`/proc/${pid}/maps`) ?? '').split('\n')) {
         const path = line.slice(line.indexOf('/'));
         if (line.includes('/') && path.endsWith('.gresource'))
             files.add(onHost(path));
     }
+    const names = [appId, exe && GLib.path_get_basename(exe)].filter(n => n && /^[\w.-]+$/.test(n));
+    for (const dir of names.flatMap(n => [`/usr/share/${n}`, `${root}/app/share/${n}`])) {
+        for (const name of listDir(dir).filter(n => n.endsWith('.gresource')).slice(0, MAX_FILES))
+            files.add(`${dir}/${name}`);
+    }
     files.delete(null);
-    return [...files];
+    return [...files].slice(0, MAX_FILES);
+}
+
+function listDir(path) {
+    try {
+        const names = [];
+        const dir = GLib.Dir.open(path, 0);
+        for (let n; (n = dir.read_name()) !== null;)
+            names.push(n);
+        dir.close();
+        return names;
+    } catch {
+        return [];
+    }
 }
 
 // The process's primary menu, or null: {domain, items}.
-export async function readAppMenu(pid, cancellable) {
+export async function readAppMenu(pid, cancellable, appId = null) {
     const menus = [];
     let domain = null;
-    for (const file of resourceFiles(pid)) {
+    for (const file of resourceFiles(pid, appId)) {
         for (const {xml} of await readUiFiles(file, cancellable)) {
             if (!xml || !xml.includes('<menu'))
                 continue;
@@ -316,23 +376,49 @@ export async function readAppMenu(pid, cancellable) {
     return menu ? {domain, items: menu.items} : null;
 }
 
-// The app's gettext domain: one with a translation installed, from the candidates.
-export function findDomain(candidates, pid) {
+// Toolkit catalogs an app process also loads; never the app's own domain.
+const TOOLKIT_DOMAINS = /^(gtk\d+|gtk\d+-properties|glib\d+|libadwaita|gtksourceview-\d+|libgweather-[\d.]+.*|gnome-desktop-\d+|libc|json-glib-[\d.]+|libsoup-[\d.]+|gsettings-desktop-schemas|tracker\d*|libhandy\d*|gcr-\d+|gdk-pixbuf|atk\d+|xdg-desktop-portal|webkit\dgtk-[\d.]+)$/;
+
+// The app's gettext domain: of the candidates and the catalogs the process has
+// open, the one that translates the most `labels` (or the first installed).
+export function findDomain(candidates, pid, labels = []) {
     const langs = GLib.get_language_names().filter(l => l !== 'C');
-    const roots = ['/usr/share/locale', '/usr/local/share/locale', `/proc/${pid}/root/app/share/locale`];
-    for (const domain of candidates.filter(Boolean)) {
-        for (const dir of roots) {
-            for (const lang of langs) {
-                const mo = `${dir}/${lang}/LC_MESSAGES/${domain}.mo`;
-                if (GLib.file_test(mo, GLib.FileTest.EXISTS)) {
-                    if (!dir.startsWith('/usr/share'))
-                        imports.gettext.bindtextdomain(domain, dir);
-                    return domain;
-                }
-            }
+    const appLocale = `/proc/${pid}/root/app/share/locale`;
+    const roots = ['/usr/share/locale', '/usr/local/share/locale', appLocale];
+    const mapped = [];
+    for (const line of (readText(`/proc/${pid}/maps`) ?? '').split('\n')) {
+        const m = /\/LC_MESSAGES\/([^/]+)\.mo$/.exec(line);
+        if (m && !TOOLKIT_DOMAINS.test(m[1]) && !mapped.includes(m[1]))
+            mapped.push(m[1]);
+    }
+    let best = null, bestCount = -1;
+    for (const domain of [...new Set([...candidates.filter(Boolean), ...mapped])]) {
+        const dir = roots.find(d => langs.some(lang =>
+            GLib.file_test(`${d}/${lang}/LC_MESSAGES/${domain}.mo`, GLib.FileTest.EXISTS)));
+        if (!dir)
+            continue;
+        if (!dir.startsWith('/usr/share'))
+            imports.gettext.bindtextdomain(domain, dir);
+        const count = labels.filter(l => l && translate(domain, l.label, l.context) !== l.label).length;
+        if (count > bestCount) {
+            best = domain;
+            bestCount = count;
         }
     }
-    return null;
+    return best;
+}
+
+// Labels of a parsed menu tree, as [{label, context}].
+export function menuLabels(items, out = []) {
+    for (const i of items) {
+        if (i.section)
+            menuLabels(i.section, out);
+        else if (i.label)
+            out.push({label: i.label, context: i.context});
+        if (i.children)
+            menuLabels(i.children, out);
+    }
+    return out;
 }
 
 export function translate(domain, label, context) {

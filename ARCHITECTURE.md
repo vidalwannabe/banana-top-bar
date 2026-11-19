@@ -13,6 +13,7 @@ src/shared/               helpers every module may use (owner: core)
   signals.js              Connections: tracked signal connections
   focusTracker.js         services.focus: focused app and window
   panelExtras.js          services.panelExtras: widgets for secondary bars
+  bars.js                 services.bars: the secondary bars, for styling
   log.js                  makeLogger(tag)
 src/appearance/           background, blur, text color, tint, a11y (owner: appearance)
 src/appearance/autohide.js  auto-hide and reveal (owner: appearance)
@@ -83,6 +84,11 @@ Dynamic values (opacity, tint color) go through inline `set_style()`.
 - `panelExtras` — `PanelExtras`: register widget factories (`create(monitorIndex, {menuManager, bar})`, see `panelExtras.js`) that the displays
   module instantiates on secondary-monitor bars. menu-ui registers `menubar`,
   system-menu registers `system-menu`, status-widgets registers `clock`.
+- `bars` — `Bars`: the secondary bars (`list()` → `{actor, monitorIndex, menuManager}`,
+  signal `'changed'`). The displays module adds and removes them; appearance
+  gives each one its own background, text color and tint from the windows and
+  wallpaper on its monitor (`src/appearance/bar.js`). Bars keep their own
+  `banana-appearance-*` classes when displays mirrors Main.panel's classes.
 
 ## Menus
 
