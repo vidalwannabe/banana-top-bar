@@ -11,7 +11,8 @@ import {readCgroup} from './registrar.js';
 // run directly; others through the item's accel or the standard GNOME shortcut.
 // Apps without GtkApplication (no bus name) give `pid`: shortcuts only.
 // Options: connection?, busName, applicationPath?, windowPath?, readMenu?, appId?,
-// windowPid?, pid? (no bus name), sendAccel?(gtkAccel).
+// windowPid?, pid? (no bus name), windowTitle?() (picks the window's own menu bar),
+// sendAccel?(gtkAccel).
 
 // Standard GNOME shortcuts by action name, for actions that aren't exported.
 const STANDARD_ACCELS = {
@@ -140,11 +141,15 @@ export function prefetchMenu(pid, appId) {
                 exe = GLib.path_get_basename(GLib.file_read_link(`/proc/${pid}/exe`));
             } catch {}
             menu.domain = findDomain([menu.domain, exe, appId?.toLowerCase(), appId,
-                appId?.split('.').pop().toLowerCase()], pid, menuLabels(menu.items));
+                appId?.split('.').pop().toLowerCase()], pid,
+            [menu.items, ...menu.menubars.map(b => b.items)].flatMap(items => menuLabels(items)));
             menu.settingsAccels = settingsAccels(appId, pid);
         }
         return menu;
-    }).catch(() => null).then(menu => {
+    }).catch(e => {
+        log.warn(`reading the menus of process ${pid} failed:`, e);
+        return null;
+    }).then(menu => {
         menuResults.set(pid, menu);
         return menu;
     });
@@ -208,6 +213,8 @@ export class ActionsMenuSource extends MenuSource {
         super();
         this._connection = params.connection ?? Gio.DBus.session;
         this._sendAccel = params.sendAccel ?? null;
+        this._windowTitle = params.windowTitle ?? null;
+        this._bar = null;
         this._groups = {};
         this._handlers = [];
         this._items = [];
@@ -235,12 +242,16 @@ export class ActionsMenuSource extends MenuSource {
             this._loadMenu(params.busName, params.appId, params.windowPid ?? 0);
     }
 
-    // About/Preferences stay in Options, not copied into the app-name menu.
+    // About/Preferences stay in Options, not copied into the app-name menu;
+    // a real menu bar's are copied, as for exported menu bars.
     get ownsSpecials() {
-        return true;
+        return !this._bar;
     }
 
+    // A GTK 3 widget menu bar shows as is (File, Edit...); a hamburger menu as Options.
     getRoot() {
+        if (this._bar)
+            return this._items.filter(i => i.type === 'submenu');
         return this._items.length
             ? [makeItem({id: 'options', label: 'Options', type: 'submenu', children: this._items})]
             : [];
@@ -344,9 +355,11 @@ export class ActionsMenuSource extends MenuSource {
             else if (e.action)
                 this._actionCount.set(e.action, (this._actionCount.get(e.action) ?? 0) + 1);
         });
-        count(this._menu?.items ?? []);
-        const items = this._menu
-            ? this._fromMenu(this._menu.items, 'ui', targets, new Set())
+        this._bar = this._pickBar();
+        const entries = this._bar?.items ?? this._menu?.items ?? null;
+        count(entries ?? []);
+        const items = entries
+            ? this._fromMenu(entries, 'ui', targets, new Set())
             : this._fromKnown(targets);
         const before = signature(this._items);
         this._items = tidy(items);
@@ -395,6 +408,25 @@ export class ActionsMenuSource extends MenuSource {
         return out;
     }
 
+    // The window's menu bar: the one whose window title (translated) the window's
+    // title has, else the biggest. Null without menu bars.
+    _pickBar() {
+        const bars = this._menu?.menubars ?? [];
+        if (!bars.length)
+            return null;
+        let title = '';
+        try {
+            title = this._windowTitle?.() ?? '';
+        } catch {}
+        const named = bars.map(b => ({b, t: translate(this._menu.domain, b.title, b.context) ?? ''}))
+            .filter(({t}) => t && title.includes(t))
+            .sort((x, y) => y.t.length - x.t.length);
+        if (named.length)
+            return named[0].b;
+        const size = b => JSON.stringify(b.items).length;
+        return [...bars].sort((x, y) => size(y) - size(x))[0];
+    }
+
     // The app's own shortcut for a menu entry: the item's accel attribute, its
     // .ui shortcuts (by action, then by shortcuts-window title), its GSettings key.
     _shortcutFor(entry, name) {
@@ -405,8 +437,8 @@ export class ActionsMenuSource extends MenuSource {
 
     _item(id, label, entry, targets, accels) {
         const name = entry.action?.slice(entry.action.indexOf('.') + 1);
-        // The app menu has Quit already.
-        if (name === 'quit')
+        // The app menu has Quit already (widget items: by their Ctrl+Q).
+        if (name === 'quit' || /^<(control|primary|ctrl)>(<shift>)?q$/i.test(entry.accel ?? ''))
             return null;
         const e = this._exported(entry.action);
         if (e) {

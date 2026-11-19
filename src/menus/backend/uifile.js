@@ -67,6 +67,189 @@ export function parseMenus(xml) {
     return {domain, menus: menus.map(menu => ({id: menu.id, items: menu.items.map(toItem).filter(Boolean)}))};
 }
 
+// ---- widget menus (GTK 3) ------------------------------------------------
+
+// Minimal XML tree for GtkBuilder files: {tag, attrs, children, text}.
+export function parseXml(xml) {
+    const root = {tag: '#root', attrs: {}, children: [], text: ''};
+    const stack = [root];
+    const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<\/([\w:.-]+)\s*>|<([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+    for (let m; (m = re.exec(xml));) {
+        const top = stack[stack.length - 1];
+        if (m[1] !== undefined) {
+            top.text += m[1];
+        } else if (m[2]) {
+            if (stack.length > 1)
+                stack.pop();
+        } else if (m[3]) {
+            const attrs = {};
+            for (const a of m[4].matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))
+                attrs[a[1]] = unescape(a[2] ?? a[3]);
+            const node = {tag: m[3], attrs, children: [], text: ''};
+            top.children.push(node);
+            if (!m[5])
+                stack.push(node);
+        } else if (m[6] !== undefined && !m[0].startsWith('<')) {
+            top.text += unescape(m[6]);
+        }
+    }
+    return root;
+}
+
+// GTK 3 stock items: label and the shortcut GTK gave them.
+const STOCK = {
+    'gtk-new': ['_New', '<Control>n'], 'gtk-open': ['_Open', '<Control>o'],
+    'gtk-save': ['_Save', '<Control>s'], 'gtk-save-as': ['Save _As', '<Control><Shift>s'],
+    'gtk-close': ['_Close', '<Control>w'], 'gtk-quit': ['_Quit', '<Control>q'],
+    'gtk-print': ['_Print', '<Control>p'], 'gtk-undo': ['_Undo', '<Control>z'],
+    'gtk-redo': ['_Redo', '<Control><Shift>z'], 'gtk-cut': ['Cu_t', '<Control>x'],
+    'gtk-copy': ['_Copy', '<Control>c'], 'gtk-paste': ['_Paste', '<Control>v'],
+    'gtk-delete': ['_Delete', 'Delete'], 'gtk-select-all': ['Select _All', '<Control>a'],
+    'gtk-find': ['_Find', '<Control>f'], 'gtk-refresh': ['_Refresh', '<Control>r'],
+    'gtk-preferences': ['_Preferences', null], 'gtk-properties': ['_Properties', null],
+    'gtk-help': ['_Help', 'F1'], 'gtk-about': ['_About', null],
+};
+const MENU_ITEMS = /^Gtk(Image|Check|Radio|Tearoff)?MenuItem$/;
+
+// GtkMenuBar trees and GtkModelButton popovers -> [{id, items, menubar?, title?,
+// context?}], items shaped like parseMenus'; a menu bar's title is its window's.
+export function parseWidgetMenus(xml) {
+    if (!/GtkMenuBar|GtkModelButton/.test(xml))
+        return [];
+    const root = parseXml(xml);
+    const objects = [];
+    const windows = new Map(); // object -> enclosing window object
+    const walk = (n, win) => n.children.forEach(c => {
+        let inner = win;
+        if (c.tag === 'object') {
+            objects.push(c);
+            windows.set(c, win);
+            if (/Window$|Dialog$/.test(c.attrs.class ?? ''))
+                inner = c;
+        }
+        walk(c, inner);
+    });
+    walk(root, null);
+    const byId = new Map(objects.filter(o => o.attrs.id).map(o => [o.attrs.id, o]));
+    const menus = [];
+    for (const o of objects) {
+        if (o.attrs.class === 'GtkMenuBar') {
+            const items = menuChildren(o, byId, 0);
+            const win = windows.get(o);
+            const p = win ? properties(win) : {};
+            if (items.some(i => i.children?.length)) {
+                menus.push({id: o.attrs.id ?? 'menubar', items, menubar: true,
+                    title: typeof p.title === 'string' ? p.title : null, context: p['title:context'] ?? null});
+            }
+        } else if (/^Gtk(PopoverMenu|Popover)$/.test(o.attrs.class)) {
+            const items = modelButtons(o);
+            if (items.length)
+                menus.push({id: o.attrs.id ?? 'popover', items});
+        }
+    }
+    return menus;
+}
+
+function properties(o) {
+    const out = {};
+    for (const c of o.children) {
+        if (c.tag === 'property' && c.attrs.name) {
+            const name = c.attrs.name.replace(/_/g, '-');
+            out[name] = c.children.find(k => k.tag === 'object') ?? c.text.trim();
+            if (c.attrs.context)
+                out[`${name}:context`] = c.attrs.context;
+        }
+    }
+    return out;
+}
+
+function childObjects(o) {
+    return o.children.filter(c => c.tag === 'child')
+        .flatMap(c => c.children.filter(k => k.tag === 'object').map(obj => ({obj, type: c.attrs.type})));
+}
+
+// A GtkMenuShell's items; separators split them into sections.
+function menuChildren(shell, byId, depth) {
+    const sections = [[]];
+    for (const {obj} of childObjects(shell)) {
+        const cls = obj.attrs.class;
+        if (cls === 'GtkSeparatorMenuItem') {
+            sections.push([]);
+            continue;
+        }
+        if (!MENU_ITEMS.test(cls))
+            continue;
+        const item = menuItem(obj, byId, depth);
+        if (item)
+            sections[sections.length - 1].push(item);
+    }
+    const nonEmpty = sections.filter(s => s.length);
+    return nonEmpty.length <= 1 ? nonEmpty[0] ?? [] : nonEmpty.map(section => ({section, label: null}));
+}
+
+function menuItem(obj, byId, depth) {
+    const p = properties(obj);
+    if (p.visible === 'False' || p.visible === 'false')
+        return null;
+    let label = typeof p.label === 'string' ? p.label : '';
+    let accel = null;
+    const stock = STOCK[label];
+    if (stock && /^(true|yes|1)$/i.test(p['use-stock'] ?? ''))
+        [label, accel] = stock;
+    if (!label)
+        return null;
+    const key = obj.children.find(c => c.tag === 'accelerator' && c.attrs.key);
+    if (key)
+        accel = gdkAccel(key.attrs.key, key.attrs.modifiers);
+    let sub = childObjects(obj).find(c => c.type === 'submenu')?.obj ?? null;
+    if (!sub && p.submenu)
+        sub = typeof p.submenu === 'object' ? p.submenu : byId.get(p.submenu) ?? null;
+    const children = sub && depth < 4 ? menuChildren(sub, byId, depth + 1) : null;
+    return {
+        label,
+        action: typeof p['action-name'] === 'string' ? p['action-name'] : null,
+        target: typeof p['action-target'] === 'string' ? p['action-target'] : null,
+        hiddenWhen: null,
+        context: p['label:context'] ?? null,
+        accel,
+        children,
+    };
+}
+
+// GtkModelButtons in a popover, in order; GtkSeparators split sections.
+function modelButtons(popover) {
+    const sections = [[]];
+    const walk = o => childObjects(o).forEach(({obj}) => {
+        const cls = obj.attrs.class;
+        if (cls === 'GtkSeparator') {
+            sections.push([]);
+        } else if (cls === 'GtkModelButton') {
+            const p = properties(obj);
+            const label = typeof p.text === 'string' ? p.text : '';
+            if (label && typeof p['action-name'] === 'string' && !/^(false|0)$/i.test(p.visible ?? '')) {
+                sections[sections.length - 1].push({
+                    label, action: p['action-name'],
+                    target: typeof p['action-target'] === 'string' ? p['action-target'] : null,
+                    hiddenWhen: null, context: p['text:context'] ?? null, accel: null, children: null,
+                });
+            }
+        } else {
+            walk(obj);
+        }
+    });
+    walk(popover);
+    const nonEmpty = sections.filter(s => s.length);
+    return nonEmpty.length <= 1 ? nonEmpty[0] ?? [] : nonEmpty.map(section => ({section, label: null}));
+}
+
+// <accelerator key="q" modifiers="GDK_CONTROL_MASK | GDK_SHIFT_MASK"/> -> '<Control><Shift>q'.
+function gdkAccel(key, modifiers = '') {
+    const names = {CONTROL: 'Control', SHIFT: 'Shift', MOD1: 'Alt', SUPER: 'Super', META: 'Meta'};
+    const mods = (modifiers.match(/GDK_(\w+)_MASK/g) ?? [])
+        .map(m => names[m.slice(4, -5)]).filter(Boolean).map(m => `<${m}>`).join('');
+    return isAccel(mods + key) ? mods + key : null;
+}
+
 function toItem(entry) {
     const {kind, node} = entry;
     const a = node.attrs;
@@ -317,6 +500,11 @@ function lookupText(resource, path) {
 
 // [{path, xml}] for each GtkBuilder file in the file's GResources and templates.
 export async function readUiFiles(file, cancellable = null) {
+    // Plain builder files (Python apps load them from their data dir).
+    if (/\.(ui|glade)$/.test(file)) {
+        const xml = readText(file);
+        return xml && xml.length <= MAX_UI_BYTES ? [{path: file, xml}] : [];
+    }
     const found = await loadResources(file, cancellable);
     return found.flatMap(f => f.xml ? [{path: null, xml: f.xml}]
         : uiPaths(f.resource).map(path => ({r: f.resource, path})))
@@ -333,8 +521,9 @@ function readText(path) {
     }
 }
 
-// Files holding the process's GResources: its executable, mapped .gresource files
-// and those in its data dirs (/usr/share/<app id>, Flatpak's /app/share/<app id>).
+// Files holding the process's builder files: its executable, mapped .gresource
+// files, and the .gresource, .ui and .glade files in its data dirs
+// (/usr/share/<name>, Flatpak's /app/share/<name>; name: app id, executable or script).
 export function resourceFiles(pid, appId = null) {
     const files = new Set();
     const root = `/proc/${pid}/root`;
@@ -357,13 +546,45 @@ export function resourceFiles(pid, appId = null) {
         if (line.includes('/') && path.endsWith('.gresource'))
             files.add(onHost(path));
     }
-    const names = [appId, exe && GLib.path_get_basename(exe)].filter(n => n && /^[\w.-]+$/.test(n));
-    for (const dir of names.flatMap(n => [`/usr/share/${n}`, `${root}/app/share/${n}`])) {
+    const base = exe && GLib.path_get_basename(exe);
+    const candidates = [appId, appId?.split('.').pop(), base, scriptName(pid, base)];
+    const names = [...new Set(candidates.flatMap(n => [n, n?.toLowerCase()]))]
+        .filter(n => n && /^[\w.-]+$/.test(n));
+    const uis = [];
+    for (const dir of names.flatMap(n => [`/usr/share/${n}`, `/usr/local/share/${n}`, `${root}/app/share/${n}`])) {
         for (const name of listDir(dir).filter(n => n.endsWith('.gresource')).slice(0, MAX_FILES))
             files.add(`${dir}/${name}`);
+        builderFiles(dir, 0, uis);
     }
     files.delete(null);
-    return [...files].slice(0, MAX_FILES);
+    return [...[...files].slice(0, MAX_FILES), ...new Set(uis)];
+}
+
+// Interpreted apps (python3 /usr/bin/menulibre, python3 -m pkg): the script's name.
+function scriptName(pid, exe) {
+    if (!/^(python[\d.]*|gjs(-console)?|perl[\d.]*|ruby[\d.]*|node)$/.test(exe ?? ''))
+        return null;
+    const args = (readText(`/proc/${pid}/cmdline`) ?? '').split('\0').slice(1);
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === '-m')
+            return args[i + 1]?.split('.')[0] ?? null;
+        if (args[i] && !args[i].startsWith('-'))
+            return GLib.path_get_basename(args[i]).replace(/\.(py|js)$/, '');
+    }
+    return null;
+}
+
+// .ui and .glade files under `dir`, two levels down at most.
+function builderFiles(dir, depth, out) {
+    for (const name of listDir(dir)) {
+        if (out.length >= MAX_UI_FILES)
+            return;
+        const path = `${dir}/${name}`;
+        if (/\.(ui|glade)$/.test(name))
+            out.push(path);
+        else if (depth < 2 && !name.startsWith('.') && GLib.file_test(path, GLib.FileTest.IS_DIR))
+            builderFiles(path, depth + 1, out);
+    }
 }
 
 function listDir(path) {
@@ -379,10 +600,11 @@ function listDir(path) {
     }
 }
 
-// The process's primary menu, or null: {domain, items}.
-// The process's primary menu, or null: {domain, items, shortcuts} (see parseShortcuts).
+// The process's menus, or null: {domain, items (hamburger) | null, shortcuts
+// (see parseShortcuts), menubars: [{items, title, context}] (GTK 3 widget menu bars)}.
 export async function readAppMenu(pid, cancellable, appId = null) {
     const menus = [];
+    const menubars = [];
     const shortcuts = {actions: {}, titles: {}};
     let domain = null;
     for (const file of resourceFiles(pid, appId)) {
@@ -391,15 +613,22 @@ export async function readAppMenu(pid, cancellable, appId = null) {
                 continue;
             if (xml.includes('Shortcut'))
                 parseShortcuts(xml, shortcuts);
-            if (!xml.includes('<menu'))
-                continue;
-            const parsed = parseMenus(xml);
-            domain ??= parsed.domain;
-            menus.push(...parsed.menus);
+            const widgets = parseWidgetMenus(xml);
+            menubars.push(...widgets.filter(m => m.menubar));
+            menus.push(...widgets.filter(m => !m.menubar));
+            if (widgets.length || xml.includes('<menu'))
+                domain ??= parseMenus(xml).domain;
+            if (xml.includes('<menu'))
+                menus.push(...parseMenus(xml).menus);
         }
     }
+    // Real menu bars (GTK 3 GtkMenuBar with File, Edit...) go to the bar as is;
+    // each window takes its own (see ActionsMenuSource).
+    const bars = menubars.filter(m => m.items.filter(i => i.children?.length).length >= 2);
     const menu = pickPrimaryMenu(menus);
-    return menu ? {domain, items: menu.items, shortcuts} : null;
+    if (!menu && !bars.length)
+        return null;
+    return {domain, items: menu?.items ?? null, shortcuts, menubars: bars};
 }
 
 // Shortcuts a GtkBuilder file declares, into `out` (first one wins):
@@ -487,7 +716,7 @@ export function findDomain(candidates, pid, labels = []) {
 
 // Labels of a parsed menu tree, as [{label, context}].
 export function menuLabels(items, out = []) {
-    for (const i of items) {
+    for (const i of items ?? []) {
         if (i.section)
             menuLabels(i.section, out);
         else if (i.label)

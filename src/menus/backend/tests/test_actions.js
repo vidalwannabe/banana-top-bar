@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import {ActionsMenuSource} from '../actions.js';
-import {parseMenus, pickPrimaryMenu, embedded, menuLabels, parseShortcuts, isAccel} from '../uifile.js';
+import {parseMenus, pickPrimaryMenu, embedded, menuLabels, parseShortcuts, isAccel, parseWidgetMenus, findBytes} from '../uifile.js';
 import {assertEqual, labels, newSessionConnection, until} from './helpers.js';
 
 const UI = `<interface domain="demo"><menu id="tab_menu"><section><item>
@@ -80,6 +80,57 @@ export const tests = {
         assertEqual(labels(items), ['New _Tab', 'Show Open Tabs', '_Set as Background…']);
         items.forEach(i => source.activate(i));
         assertEqual(sent, ['<ctrl><shift>t', '<ctrl><shift>o', '<Ctrl>F8']);
+        source.destroy();
+    },
+
+    widgetMenus() {
+        // GTK 3 GtkMenuBar (virt-manager style) and a GtkModelButton popover.
+        const xml = `<?xml version="1.0"?><interface><!-- x -->
+<object class="GtkMenuBar" id="menubar1">
+ <child><object class="GtkMenuItem" id="file"><property name="label" translatable="yes">_File</property>
+  <child type="submenu"><object class="GtkMenu">
+   <child><object class="GtkMenuItem"><property name="label">_New VM</property>
+    <signal name="activate" handler="on_new"/></object></child>
+   <child><object class="GtkSeparatorMenuItem"/></child>
+   <child><object class="GtkMenuItem"><property name="label">_Close</property>
+    <accelerator key="w" signal="activate" modifiers="GDK_CONTROL_MASK | GDK_SHIFT_MASK"/></object></child>
+   <child><object class="GtkImageMenuItem"><property name="label">gtk-quit</property>
+    <property name="use_stock">True</property></object></child>
+  </object></child></object></child>
+ <child><object class="GtkMenuItem"><property name="label">_Help</property>
+  <property name="submenu">help_menu</property></object></child>
+</object>
+<object class="GtkMenu" id="help_menu"><child><object class="GtkMenuItem">
+ <property name="label">_About</property><property name="action_name">app.about</property></object></child></object>
+<object class="GtkPopoverMenu" id="main_popover"><child><object class="GtkBox">
+ <child><object class="GtkModelButton"><property name="text" translatable="yes">_Preferences</property>
+  <property name="action-name">app.preferences</property></object></child>
+ <child><object class="GtkSeparator"/></child>
+ <child><object class="GtkModelButton"><property name="text">About &amp; Help</property>
+  <property name="action-name">app.about</property></object></child>
+</object></child></object></interface>`;
+        const menus = parseWidgetMenus(xml);
+        assertEqual(menus.map(m => [m.id, !!m.menubar]), [['menubar1', true], ['main_popover', false]]);
+        const [file, help] = menus[0].items;
+        assertEqual(file.children.map(s => s.section.map(i => [i.label, i.accel])),
+            [[['_New VM', null]], [['_Close', '<Control><Shift>w'], ['_Quit', '<Control>q']]]);
+        assertEqual(help.children.map(i => i.action), ['app.about']);
+        assertEqual(menus[1].items.map(s => s.section.map(i => i.label)), [['_Preferences'], ['About & Help']]);
+        assertEqual(pickPrimaryMenu(menus.slice(1)).id, 'main_popover');
+        assertEqual(findBytes(new TextEncoder().encode('xx<interface'), new TextEncoder().encode('<interface')), 2);
+
+        // A menu bar shows as top-level menus; items without a way to run them hide.
+        const sent = [];
+        const source = new ActionsMenuSource({sendAccel: a => sent.push(a)});
+        source._menu = {domain: null, items: null, shortcuts: {actions: {}, titles: {}},
+            menubars: [{items: [], title: 'Other'}, {items: menus[0].items, title: 'Manager'}]};
+        source._windowTitle = () => 'Virtual Machine Manager';
+        source._rebuild(false);
+        const root = source.getRoot();
+        assertEqual(labels(root), [{'_File': ['_Close']}]);
+        assertEqual(source.ownsSpecials, false);
+        source.activate(root[0].children[0]);
+        assertEqual(sent, ['<Control><Shift>w']);
         source.destroy();
     },
 

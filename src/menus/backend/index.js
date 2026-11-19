@@ -182,12 +182,14 @@ export class MenuBackend extends Signals.EventEmitter {
                     readMenu: true,
                     appId: window.gtk_application_id || null,
                     windowPid: window.get_pid(),
+                    windowTitle: () => window.get_title(),
                     sendAccel,
                 });
             }
             if (isGtkProcess(window.get_pid())) {
                 return new ActionsMenuSource({pid: window.get_pid(), readMenu: true,
-                    appId: window.get_sandboxed_app_id?.() || null, sendAccel});
+                    appId: window.get_sandboxed_app_id?.() || null,
+                    windowTitle: () => window.get_title(), sendAccel});
             }
         } catch (e) {
             log.error('creating a menu source failed:', e);
