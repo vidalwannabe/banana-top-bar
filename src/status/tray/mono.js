@@ -79,8 +79,10 @@ export function fileIsMonochrome(path) {
 // the icon's text color (the bar's light or dark text).
 export function setMonochrome(icon, on) {
     if (!on) {
-        icon.remove_effect_by_name(WHITE_EFFECT);
-        icon.remove_effect_by_name(TINT_EFFECT);
+        if (icon.get_effect(WHITE_EFFECT))
+            icon.remove_effect_by_name(WHITE_EFFECT);
+        if (icon.get_effect(TINT_EFFECT))
+            icon.remove_effect_by_name(TINT_EFFECT);
         if (icon._bananaMonoId) {
             icon.disconnect(icon._bananaMonoId);
             icon._bananaMonoId = 0;
