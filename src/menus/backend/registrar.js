@@ -102,6 +102,18 @@ export class Registrar extends Signals.EventEmitter {
         return best;
     }
 
+    // The newest entry registered from the systemd scope `cgroup`.
+    lookupByCgroup(cgroup) {
+        if (!cgroup)
+            return null;
+        let best = null;
+        for (const entry of this._entries.values()) {
+            if (entry.cgroup === cgroup && (!best || entry.serial > best.serial))
+                best = entry;
+        }
+        return best;
+    }
+
     _resolvePid(entry) {
         this._connection.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
             'GetConnectionUnixProcessID', new GLib.Variant('(s)', [entry.service]),
@@ -109,7 +121,18 @@ export class Registrar extends Signals.EventEmitter {
                 try {
                     [entry.pid] = conn.call_finish(res).deepUnpack();
                     this.emit('pid-changed', entry.pid);
-                } catch {}
+                } catch {
+                    return;
+                }
+                // Sandboxed apps (Flatpak) talk to the bus through a proxy, a
+                // different process from their windows; both live in the same
+                // systemd scope, which is how their windows are found.
+                readCgroup(entry.pid, this._cancellable).then(cgroup => {
+                    if (!cgroup)
+                        return;
+                    entry.cgroup = cgroup;
+                    this.emit('pid-changed', entry.pid);
+                });
             });
     }
 
@@ -165,7 +188,7 @@ export class Registrar extends Signals.EventEmitter {
                 invocation.return_dbus_error('org.freedesktop.DBus.Error.LimitsExceeded', 'too many windows');
                 return;
             }
-            const entry = {service, path, pid: 0, serial: ++this._serial};
+            const entry = {service, path, pid: 0, cgroup: null, serial: ++this._serial};
             this._entries.set(xid, entry);
             this._watch(service);
             this._resolvePid(entry);
@@ -281,4 +304,29 @@ export class Registrar extends Signals.EventEmitter {
                 }
             });
     }
+}
+
+// A process's cgroup (its systemd scope, such as
+// app-flatpak-net.pcsx2.PCSX2-1234.scope), read asynchronously; null on error.
+export function readCgroup(pid, cancellable = null) {
+    return new Promise(resolve => {
+        if (!pid) {
+            resolve(null);
+            return;
+        }
+        Gio.File.new_for_path(`/proc/${pid}/cgroup`).load_contents_async(cancellable, (f, res) => {
+            try {
+                const [, bytes] = f.load_contents_finish(res);
+                const text = new TextDecoder().decode(bytes).trim();
+                // cgroup v2: one line, "0::/path".
+                const line = text.split('\n').find(l => l.startsWith('0::')) ?? text.split('\n')[0];
+                const path = line.slice(line.indexOf('::') + 2);
+                // Only app scopes identify an app; a shared slice would match
+                // unrelated processes.
+                resolve(/\.scope$/.test(path) && /\/app-/.test(path) ? path : null);
+            } catch {
+                resolve(null);
+            }
+        });
+    });
 }
