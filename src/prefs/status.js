@@ -15,20 +15,15 @@ const SPLIT_ROLES = new Set(['banana-wifi', 'banana-bluetooth', 'banana-sound', 
 const splitOnly = role => SPLIT_ROLES.has(role) || role.startsWith('banana-qs-');
 
 export function statusGroups(ctx) {
-    return [splitGroup(ctx), trayGroup(ctx), new StatusItems(ctx).group, clockGroup(ctx)];
+    return [statusAreaGroup(ctx), new StatusItems(ctx).group, clockGroup(ctx)];
 }
 
-function splitGroup(ctx) {
-    const g = group(ctx, '', '');
+function statusAreaGroup(ctx) {
+    const g = group(ctx, _('Status Area'));
     g.add(switchRow(ctx, SPLIT, _('Separate Buttons'),
         _('Show each Quick Settings icon, such as Wi-Fi, sound and battery, as its own button. ' +
           'Off keeps them together in one button, as in GNOME.')));
-    return g;
-}
-
-function trayGroup(ctx) {
-    const g = group(ctx, _('App Status Icons'), '');
-    g.add(enumRow(ctx, 'tray-host-mode', _('Show App Status Icons'),
+    g.add(enumRow(ctx, 'tray-host-mode', _('App Status Icons'),
         _('Automatic shows the icons only when no other extension, such as AppIndicator, already does. ' +
           'Always shows them even then; Never leaves them to other extensions.'), [
             ['auto', _('Automatic')],
@@ -277,7 +272,9 @@ class StatusItems {
 function clockGroup(ctx) {
     const {settings} = ctx;
     const key = 'clock-format';
-    const g = group(ctx, _('Clock'), '');
+    const g = group(ctx, _('Clock'),
+        _('In the format, %H:%M is 24-hour time, %I:%M %p is 12-hour time, ' +
+          '%a is the short weekday, %-d the day and %b the short month.'));
     g.add(switchRow(ctx, 'clock-on-right', _('Clock on the Right'),
         _('Move the clock from the middle to the right end of the bar')));
 
@@ -286,11 +283,6 @@ function clockGroup(ctx) {
     const preview = new Adw.ActionRow({
         title: _('Preview'),
         subtitle_selectable: true,
-    });
-    const help = new Adw.ActionRow({
-        title: _('Format Codes'),
-        subtitle: _('For example %H:%M is 24-hour time, %I:%M %p is 12-hour time, ' +
-            '%a is the short weekday, %-d the day and %b the short month.'),
     });
 
     const format = text => (text ? GLib.DateTime.new_now_local().format(text) : null) || null;
@@ -331,6 +323,5 @@ function clockGroup(ctx) {
 
     g.add(entry);
     g.add(preview);
-    g.add(help);
     return g;
 }

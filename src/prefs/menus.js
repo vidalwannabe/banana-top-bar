@@ -1,4 +1,4 @@
-/** @file Menus page: app menus, keyboard shortcuts and the system menu. */
+/** @file Menu groups: app menus, keyboard shortcuts and the system menu. */
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -18,10 +18,10 @@ function appMenusGroup(ctx) {
         _('Show the focused app\'s name in bold, before its menus')));
     g.add(switchRow(ctx, 'show-window-menu', _('Window Menu'),
         _('Commands for the focused window, such as Minimize and Close')));
-    g.add(switchRow(ctx, 'show-help-search', _('Menu Search in Help'),
-        _('Find any menu item of the focused app by typing its name in the Help menu')));
     g.add(switchRow(ctx, 'show-desktop-menu', _('Desktop Menu'),
         _('Show menus for the desktop when no window has focus')));
+    g.add(switchRow(ctx, 'show-help-search', _('Menu Search in Help'),
+        _('Find any menu item of the focused app by typing its name in the Help menu')));
     g.add(switchRow(ctx, 'menus-switch-on-hover', _('Switch Menus by Pointing'),
         _('While a menu of the bar is open, point at another one to open it; off, click it')));
     g.add(switchRow(ctx, 'collapse-menus-on-overflow', _('Collapse Menus When Space Runs Out'),
@@ -51,11 +51,15 @@ function shortcutsGroup(ctx) {
 function systemMenuGroup(ctx) {
     const g = group(ctx, _('System Menu'), '');
     g.add(iconRow(ctx));
-    g.add(switchRow(ctx, 'show-recent-items', _('Recent Items'),
-        _('Show recently used files and apps in the system menu')));
-    const count = spinRow(ctx, 'recent-items-count', _('Number of Recent Items'));
-    ctx.settings.bind('show-recent-items', count, 'sensitive', Gio.SettingsBindFlags.GET);
-    g.add(count);
+    // The switch turns the items on; expanding the row shows how many.
+    const recent = new Adw.ExpanderRow({
+        title: _('Recent Items'),
+        subtitle: _('Show recently used files and apps in the system menu'),
+        show_enable_switch: true,
+    });
+    ctx.settings.bind('show-recent-items', recent, 'enable-expansion', Gio.SettingsBindFlags.DEFAULT);
+    recent.add_row(spinRow(ctx, 'recent-items-count', _('Number of Items')));
+    g.add(recent);
     return g;
 }
 
