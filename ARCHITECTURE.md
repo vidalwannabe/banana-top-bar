@@ -6,7 +6,7 @@ GNOME Shell 48, Wayland first (X11 should keep working). GJS ES modules only.
 
 ```
 extension.js              starts and stops modules (owner: core)
-prefs.js                  Adw preferences window: one scrolling page, a section per src/prefs/ file (owner: prefs)
+prefs.js                  Adw preferences window: one scrolling page of groups from src/prefs/ (owner: prefs)
 schemas/                  all GSettings keys (owner: core)
 src/shared/               helpers every module may use (owner: core)
   module.js               BananaModule base class

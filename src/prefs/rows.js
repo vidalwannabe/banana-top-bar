@@ -60,13 +60,6 @@ export class PrefsContext {
     }
 }
 
-/** A heading that starts a section of the page (one per file in src/prefs/). */
-export function section(title) {
-    const g = new Adw.PreferencesGroup();
-    g.add(new Gtk.Label({label: title, halign: Gtk.Align.START, css_classes: ['title-2']}));
-    return g;
-}
-
 /** A group of rows. */
 export function group(ctx, title, description = '') {
     return new Adw.PreferencesGroup({title, description});
