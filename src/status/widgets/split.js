@@ -8,6 +8,7 @@
 // the mixer (volume), and ends with a shortcut to the matching Settings panel.
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -15,7 +16,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {getMixerControl} from 'resource:///org/gnome/shell/ui/status/volume.js';
-import {gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
+import {InjectionManager, gettext as _} from 'resource:///org/gnome/shell/extensions/extension.js';
 import {CSS_PREFIX, StockStash, Widget, addToPanel, getBoolean, openSettingsPanel} from './util.js';
 import {addTooltip} from '../../shared/tooltip.js';
 
@@ -320,6 +321,10 @@ class OtherIcon {
         this._actor = actor;
         this._stash = new StockStash();
         this.button = new OtherButton();
+        // The Shell may destroy the bar (on shutdown) before we do.
+        this.button.connect('destroy', () => {
+            this.button = null;
+        });
         this._stash.detach(actor);
         this.button.box.add_child(actor);
         this._visibleId = actor.connect('notify::visible', () => this._syncVisible());
@@ -353,7 +358,7 @@ class OtherIcon {
                 this.button.box.remove_child(this._actor);
             this._stash.restoreAll();
         }
-        this.button.destroy();
+        this.button?.destroy();
         this.button = null;
     }
 }
@@ -362,6 +367,7 @@ export class SplitIndicatorsWidget extends Widget {
     enable() {
         this._icons = new Map();
         this._others = new Map(); // stock or foreign indicator -> OtherIcon
+        this._gone = new Set(); // buttons whose icon was destroyed, to drop
         this._ready = false;
         for (const spec of SPECS)
             this.onSetting(spec.key, () => this._sync());
@@ -383,9 +389,32 @@ export class SplitIndicatorsWidget extends Widget {
                 style_class: `system-status-icon ${CSS_PREFIX}-control-center-icon`,
             });
             qs._indicators.add_child(this._ccIcon);
+            // GNOME inserts icons from other extensions next to its
+            // brightness icon; once that one is split out the insert fails
+            // and the icon is lost (GSConnect). Insert at the start instead.
+            this._injections = new InjectionManager();
+            this._injections.overrideMethod(qs, 'addExternalIndicator', original => function (...args) {
+                const brightness = this._brightness;
+                if (brightness && brightness.get_parent() !== this._indicators) {
+                    this._brightness = null;
+                    try {
+                        return original.apply(this, args);
+                    } finally {
+                        this._brightness = brightness;
+                    }
+                }
+                return original.apply(this, args);
+            });
             // Icons can join the group later (another extension enabled).
             this.connections.connect(qs._indicators, 'child-added', () => this.idle(() => this._sync()));
             this._sync();
+            // Extensions that connect to a service first (GSConnect) add their
+            // icon seconds later; look again then, in case it slipped by.
+            for (const ms of [3000, 10000])
+                this.timeout(ms, () => {
+                    this._sync();
+                    return GLib.SOURCE_REMOVE;
+                });
         });
     }
 
@@ -407,6 +436,11 @@ export class SplitIndicatorsWidget extends Widget {
             }
         }
         this._others = null;
+        for (const other of this._gone ?? [])
+            other.destroy();
+        this._gone = null;
+        this._injections?.clear();
+        this._injections = null;
         this._ccIcon?.destroy();
         this._ccIcon = null;
         this._qs = null;
@@ -452,9 +486,15 @@ export class SplitIndicatorsWidget extends Widget {
                 continue;
             try {
                 const other = new OtherIcon(actor);
+                // Destroying our button while the icon inside it is being
+                // destroyed crashes GNOME Shell: drop it once that finished.
                 other.onGone = () => {
                     this._others?.delete(actor);
-                    other.destroy();
+                    this._gone.add(other);
+                    this.idle(() => {
+                        this._gone?.delete(other);
+                        other.destroy();
+                    });
                 };
                 this._others.set(actor, other);
             } catch (e) {
