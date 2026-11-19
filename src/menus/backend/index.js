@@ -2,7 +2,7 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
-import {Registrar} from './registrar.js';
+import {Registrar, readCgroup} from './registrar.js';
 
 // Finds the exported menu bar of each window. See ARCHITECTURE.md.
 //   getMenuForWindow(metaWindow) -> MenuSource | null
@@ -43,6 +43,7 @@ export class MenuBackend extends Signals.EventEmitter {
     constructor() {
         super();
         this._cache = new Map(); // Meta.Window -> {source, key, ids}
+        this._cgroups = new WeakMap(); // Meta.Window -> systemd scope or null
         this._registrar = null;
         this._displayId = 0;
         this._enabled = false;
@@ -144,7 +145,25 @@ export class MenuBackend extends Signals.EventEmitter {
         if (xidOf(window))
             return null;
         try {
-            return this._registrar?.lookupByPid?.(window.get_pid()) ?? null;
+            const byPid = this._registrar?.lookupByPid?.(window.get_pid());
+            if (byPid)
+                return byPid;
+            // Flatpak and other sandboxed apps: same systemd scope.
+            const cgroup = this._cgroups.get(window);
+            if (cgroup === undefined) {
+                this._cgroups.set(window, null);
+                readCgroup(window.get_pid()).then(cg => {
+                    if (!this._enabled)
+                        return;
+                    this._cgroups.set(window, cg);
+                    if (cg && this._registrar?.lookupByCgroup(cg)) {
+                        this._forget(window, false);
+                        this.emit('menu-changed', window);
+                    }
+                });
+                return null;
+            }
+            return this._registrar?.lookupByCgroup?.(cgroup) ?? null;
         } catch {
             return null;
         }
@@ -197,7 +216,12 @@ export class MenuBackend extends Signals.EventEmitter {
 
     _onPidChanged(pid) {
         for (const window of global.display.list_all_windows()) {
-            if (xidOf(window) || window.get_pid() !== pid)
+            if (xidOf(window))
+                continue;
+            // The registrant may be a sandbox proxy (another pid): any
+            // Wayland window may be the one, so look again for all of them.
+            const before = this._cache.get(window)?.key;
+            if (before !== undefined && before === this._keyFor(window))
                 continue;
             this._forget(window, false);
             this.emit('menu-changed', window);
