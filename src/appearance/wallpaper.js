@@ -14,8 +14,7 @@ const RELOAD_DELAY = 300;
 // Perceived lightness above which the strip counts as light (dark text).
 export const LIGHT_THRESHOLD = 0.6;
 
-// Lightness (0..1, null if unknown) of the wallpaper strip under the bar on
-// each monitor; emits 'changed'.
+// Lightness (0..1, null if unknown) of the wallpaper strip under the bar; emits 'changed'.
 export class WallpaperBrightness extends Signals.EventEmitter {
     constructor() {
         super();
@@ -28,8 +27,8 @@ export class WallpaperBrightness extends Signals.EventEmitter {
         this._monitor = null;
         this._monitorId = 0;
         this._monitorUri = undefined;
-        // monitor index -> lightness (0..1) or null
-        this._lightness = new Map();
+        this.lightness = null;
+        this.color = null;
 
         this._settings = new Gio.Settings({schema_id: BACKGROUND_SCHEMA});
         this._connections.connect(this._settings, 'changed', () => this._queueReload());
@@ -40,10 +39,8 @@ export class WallpaperBrightness extends Signals.EventEmitter {
         this._reload();
     }
 
-    // true (light), false (dark) or null (unknown) on that monitor.
-    isLightOn(monitorIndex) {
-        const lightness = this._lightness.get(monitorIndex) ?? null;
-        return lightness === null ? null : lightness > LIGHT_THRESHOLD;
+    get isLight() {
+        return this.lightness === null ? null : this.lightness > LIGHT_THRESHOLD;
     }
 
     _queueReload() {
@@ -115,10 +112,11 @@ export class WallpaperBrightness extends Signals.EventEmitter {
         this._monitorUri = undefined;
     }
 
-    _measure(monitor) {
+    _recompute() {
         let result = null;
         try {
-            if (this._pixbuf) {
+            const monitor = Main.layoutManager.primaryMonitor;
+            if (this._pixbuf && monitor) {
                 const stripH = Main.layoutManager.panelBox.height || 32;
                 const region = stripRegion(this._pixbuf.get_width(), this._pixbuf.get_height(),
                     monitor.width, monitor.height, stripH, this._options);
@@ -132,18 +130,12 @@ export class WallpaperBrightness extends Signals.EventEmitter {
             const c = this._fallback;
             result = {color: c, lightness: (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255};
         }
-        return result?.lightness ?? null;
-    }
-
-    _recompute() {
-        const next = new Map();
-        for (const monitor of Main.layoutManager.monitors ?? [])
-            next.set(monitor.index, this._measure(monitor));
-        const same = next.size === this._lightness.size &&
-            [...next].every(([i, l]) => this._lightness.get(i) === l);
-        this._lightness = next;
-        if (!same)
-            this.emit('changed');
+        const lightness = result?.lightness ?? null;
+        if (lightness === this.lightness)
+            return;
+        this.lightness = lightness;
+        this.color = result?.color ?? null;
+        this.emit('changed');
     }
 
     destroy() {

@@ -2,7 +2,6 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {FocusTracker} from './src/shared/focusTracker.js';
 import {PanelExtras} from './src/shared/panelExtras.js';
-import {Bars} from './src/shared/bars.js';
 import {makeLogger} from './src/shared/log.js';
 import {AppearanceModule} from './src/appearance/index.js';
 import {AutohideModule} from './src/appearance/autohide.js';
@@ -32,7 +31,6 @@ export default class BananaTopBarExtension extends Extension {
         this._services = {
             focus: new FocusTracker(),
             panelExtras: new PanelExtras(),
-            bars: new Bars(),
         };
         this._modules = MODULES.map(([key, Module]) => ({
             key,
@@ -49,7 +47,6 @@ export default class BananaTopBarExtension extends Extension {
         this._settingIds = null;
         [...this._modules].reverse().forEach(m => this._stop(m));
         this._modules = null;
-        this._services.bars.destroy();
         this._services.panelExtras.destroy();
         this._services.focus.destroy();
         this._services = null;
