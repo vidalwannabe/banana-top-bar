@@ -62,8 +62,7 @@ function iconFor(name, mime) {
     return Gio.content_type_get_symbolic_icon(type ?? 'application/octet-stream');
 }
 
-// Reads ~/.local/share/recently-used.xbel (asynchronously) and keeps the parsed
-// result until the file changes.
+// Reads recently-used.xbel asynchronously, caching it until the file changes.
 export class RecentItems {
     constructor(log) {
         this._log = log;

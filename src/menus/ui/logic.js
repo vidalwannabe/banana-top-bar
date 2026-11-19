@@ -1,6 +1,4 @@
-// Pure helpers for the menu UI: no actors, no GLib. Everything here works on
-// plain MenuItem objects (see ../model.js) so it can be unit tested outside
-// GNOME Shell.
+// Pure helpers on plain MenuItems (no actors, no GLib), so they're unit-testable.
 import {stripMnemonic, mnemonicOf} from '../model.js';
 
 export const PATH_SEPARATOR = ' › ';
@@ -83,9 +81,8 @@ const SPECIAL = {
     },
 };
 
-// Finds the About or Preferences item among the items already loaded (no
-// aboutToShow calls). `kind` is 'about' or 'preferences'. A backend may give
-// items an `action` field ('app.about'); ids and labels are checked too.
+// Finds the loaded About/Preferences item (`kind`: 'about' | 'preferences') by
+// action, id or label, without aboutToShow calls.
 export function findSpecialItem(root, kind, maxDepth = 3) {
     const spec = SPECIAL[kind];
     if (!spec)
@@ -113,11 +110,8 @@ export function findSpecialItem(root, kind, maxDepth = 3) {
     return walk(root, 0) ?? byLabel;
 }
 
-// Walks a MenuItem tree and returns every activatable leaf as
-// {path: ['Edit', 'Find…'], item, enabled, accel}. Lazy submenus (no
-// children yet) are loaded with `load(item)` (resolves to true when the
-// children changed) while depth < maxDepth and now() < deadline.
-// `isCancelled()` stops the walk early.
+// Every activatable leaf as {path, item, enabled, accel}; loads lazy submenus with
+// `load(item)` while depth < maxDepth and before `deadline`; `isCancelled()` stops it.
 export async function collectEntries(roots, {
     load = null, maxDepth = 4, deadline = Infinity, now = () => Date.now(),
     isCancelled = () => false, maxEntries = 2000,
@@ -153,8 +147,7 @@ export async function collectEntries(roots, {
     return out;
 }
 
-// Entries whose path contains every word of the query, best first: leaf
-// starts with the query, then leaf contains it, then path contains it.
+// Entries whose path has every query word; ranked by leaf prefix, leaf, then path match.
 export function filterEntries(entries, query, limit = 12) {
     const q = normalize(query);
     if (!q)
@@ -177,8 +170,7 @@ export function filterEntries(entries, query, limit = 12) {
     return scored.slice(0, limit).map(s => s.entry);
 }
 
-// How many of the menus (widths in order) fit in `available` pixels. When
-// not all of them fit, the "»" button (moreWidth) needs room as well.
+// How many menus fit in `available` px, leaving room for "»" (moreWidth) if not all do.
 export function fitCount(widths, available, moreWidth) {
     const total = widths.reduce((a, b) => a + b, 0);
     if (total <= available)
@@ -190,11 +182,8 @@ export function fitCount(widths, available, moreWidth) {
     return n;
 }
 
-// Picks what typing `ch` does in an open menu.
-//   candidates: [{mnemonic: 'f' | null, label: 'File', sensitive: true}]
-//   current: index of the focused candidate or -1
-// Returns {index, activate} or null. A single explicit mnemonic activates its
-// item; several of them, or a first-letter match, only move the focus.
+// What typing `ch` does in an open menu: {index, activate} or null. A unique explicit
+// mnemonic activates; several, or a first-letter match, only move the focus.
 export function pickMnemonic(candidates, ch, current = -1) {
     const key = normalize(ch);
     if (!key)
@@ -214,8 +203,7 @@ export function pickMnemonic(candidates, ch, current = -1) {
     return {index: next.i, activate: false};
 }
 
-// A short string that changes when the top-level menus change, so the bar
-// is only rebuilt when something visible on it changed.
+// Changes when the top-level menus change, so the bar rebuilds only then.
 export function rootSignature(items) {
     return (items ?? []).map(i =>
         `${i.id}\u0001${i.label}\u0001${i.enabled !== false}`).join('\u0002');

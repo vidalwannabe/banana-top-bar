@@ -42,8 +42,7 @@ const DndButton = GObject.registerClass({
     }
 });
 
-// Moon-style icon while Do Not Disturb is on (show-banners false).
-// Clicking it turns Do Not Disturb off.
+// Moon icon while Do Not Disturb is on (show-banners false); a click turns it off.
 export class DndWidget extends Widget {
     enable() {
         this._notifications = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});

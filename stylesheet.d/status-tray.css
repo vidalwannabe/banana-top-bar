@@ -1,6 +1,6 @@
 /* Status tray: app status icons, order and hiding. */
 
-/* The item being moved with Super + drag (its opacity is set from JS). */
+/* The item being moved with Alt + drag (opacity set from JS). */
 .banana-status-tray-dragging .panel-button {
     background-color: rgba(255, 255, 255, 0.18);
 }

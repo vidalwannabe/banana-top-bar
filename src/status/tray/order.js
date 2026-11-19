@@ -10,8 +10,7 @@ const ORDER_KEY = 'status-order';
 const KNOWN_KEY = 'status-known';
 const HIDDEN_KEY = 'status-hidden';
 const DRAG_THRESHOLD = 6;
-// Alt: GNOME takes Super + click for moving windows (mouse-button-modifier),
-// so those clicks never reach the bar. Super still works where it gets here.
+// Alt, since GNOME takes Super + click for moving windows; Super works where it gets here.
 const SUPER = Clutter.ModifierType.MOD1_MASK | Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.MOD4_MASK;
 
 const STOCK_NAMES = {
@@ -24,13 +23,8 @@ const STOCK_NAMES = {
     screenSharing: () => _('Screen Sharing'),
 };
 
-// Applies `status-order` and `status-hidden` to every item of the right box
-// of Main.panel, and lets the user rearrange them with Alt + drag and hide
-// them with Alt + right click.
-//
-// Items are the containers of Main.panel.statusArea entries whose parent is
-// the right box. Other children of the box (actors added without a role)
-// keep their index. Nothing ever leaves the right box.
+// Applies status-order and status-hidden to Main.panel's right box (statusArea items
+// only; other children keep their index). Alt + drag reorders, Alt + right click hides.
 export class StatusOrder {
     constructor(settings, log) {
         this._settings = settings;
@@ -59,13 +53,11 @@ export class StatusOrder {
         });
         this._connections.connect(this._settings, `changed::${ORDER_KEY}`, () => this.queueApply());
         this._connections.connect(this._settings, `changed::${HIDDEN_KEY}`, () => this.queueApply());
-        // The Shell re-inserts and re-shows its own items on session mode
-        // changes; our handler runs after the panel's.
+        // The Shell re-inserts its items on session mode changes; this runs after the panel's handler.
         this._connections.connect(Main.sessionMode, 'updated', () => this.queueApply());
 
-        // Older versions saved the whole bar order automatically, which froze
-        // the default places; drop that once (the user could not have arranged
-        // anything with them, since Super + drag never reached the bar).
+        // Older versions auto-saved the whole order, freezing the defaults; drop it once
+        // (Super + drag never reached the bar, so users arranged nothing then).
         if (this._settings.settings_schema.has_key('status-order-version') &&
             this._settings.get_int('status-order-version') < 2) {
             this._settings.reset(ORDER_KEY);
@@ -123,8 +115,7 @@ export class StatusOrder {
         if (this._reordering)
             return;
         this._natural = this._natural.filter(a => a !== actor);
-        // Give the item back the visibility its owner wanted, so it is not
-        // left hidden when it comes back or after disable().
+        // Restore the owner's visibility, so it isn't left hidden on return or after disable().
         this._forgetVisibility(actor, false);
         if (this._contextMenu?.sourceActor === actor)
             this._closeContextMenu();
@@ -133,8 +124,7 @@ export class StatusOrder {
         this.queueApply();
     }
 
-    // [{role, container}] for every statusArea item in the right box, in the
-    // box's current child order.
+    // [{role, container}] for statusArea items in the right box, in child order.
     _items() {
         const byContainer = new Map();
         for (const [role, indicator] of Object.entries(Main.panel.statusArea)) {
@@ -151,8 +141,7 @@ export class StatusOrder {
         return this._items().find(i => i.container === container)?.role ?? null;
     }
 
-    // Puts `wanted` (a subset of the box's children, in the wanted order)
-    // into the slots those children occupy now; other children stay put.
+    // Puts `wanted` (box children, in wanted order) into their current slots; others stay put.
     _arrange(wanted) {
         const children = this._box.get_children();
         const set = new Set(wanted);
@@ -178,9 +167,8 @@ export class StatusOrder {
             return;
         const items = this._items();
 
-        // Every role seen goes into status-known (for the preferences),
-        // next to its current neighbours. status-order itself holds only
-        // what the user arranged, so default places can still change.
+        // Every seen role goes into status-known (for prefs); status-order holds only the
+        // user's arrangement, so default places can still change.
         const known = this._settings.get_strv(KNOWN_KEY);
         let changed = false;
         items.forEach((item, i) => {
@@ -199,8 +187,7 @@ export class StatusOrder {
         if (changed)
             this._settings.set_strv(KNOWN_KEY, known);
 
-        // The items the user ordered take that order among the slots they
-        // hold; the others stay where their owner (or our defaults) put them.
+        // User-ordered items take that order among their slots; others stay where placed.
         if (!this._drag) {
             const order = this._settings.get_strv(ORDER_KEY);
             const wanted = items.filter(i => order.includes(i.role))
@@ -225,8 +212,7 @@ export class StatusOrder {
             state.id = container.connect('notify::visible', () => {
                 if (state.busy)
                     return;
-                // Someone else (the Shell, the item's owner) changed it:
-                // remember what they want, keep it hidden for now.
+                // Someone else changed it: remember their wish, keep it hidden for now.
                 state.visible = container.visible;
                 if (container.visible) {
                     state.busy = true;
@@ -395,8 +381,7 @@ export class StatusOrder {
             this._saveCurrentOrder();
     }
 
-    // Writes the box's current arrangement into status-order. Roles that are
-    // not in the box right now keep their place in the list.
+    // Saves the box's arrangement to status-order; roles not in the box keep their place.
     _saveCurrentOrder() {
         const current = this._items().map(i => i.role);
         const present = new Set(current);
@@ -479,8 +464,7 @@ export class StatusOrder {
         if (!menu)
             return;
         this._contextMenu = null;
-        // destroy() closes the menu (the manager drops its grab) and then
-        // removes it from the manager.
+        // destroy() closes the menu (dropping its grab), then leaves the manager.
         menu.destroy();
     }
 }

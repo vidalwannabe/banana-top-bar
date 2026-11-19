@@ -55,11 +55,7 @@ function roleName(role) {
     return words.join(' ');
 }
 
-/**
- * The list of status items from `status-known` (in the user's order where
- * `status-order` has one), each with a switch
- * (membership in `status-hidden`) and buttons that move it.
- */
+/** Rows for status-known items in display order: a switch (status-hidden) and move buttons. */
 class StatusItems {
     #ctx;
     #rows = [];
@@ -158,8 +154,7 @@ class StatusItems {
             shown ? hidden.filter(r => r !== role) : [...hidden, role]);
     }
 
-    // Items seen in the bar, in the order the bar shows them: the user's
-    // order where there is one, the bar's own order for the rest.
+    // Bar order, with the user's order applied where it has one.
     #displayOrder() {
         const {settings} = this.#ctx;
         const known = settings.get_strv('status-known');

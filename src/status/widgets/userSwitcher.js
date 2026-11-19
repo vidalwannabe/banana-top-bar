@@ -1,6 +1,5 @@
-// Fast user switching (show-user-switcher): the user's name in the bar, with
-// the other users of this computer and the login window, like macOS. Picking
-// a user opens GNOME's login window, where that user signs in.
+// Fast user switching: the user's name, with other users and the login window in its
+// menu; picking a user opens GNOME's login window.
 import AccountsService from 'gi://AccountsService';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
@@ -63,8 +62,7 @@ export class UserSwitcherWidget extends Widget {
         }
         if (users.length)
             menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-        // With a single account GNOME has no user switching; the lock screen
-        // is then the login window.
+        // With one account GNOME has no user switching; the lock screen is the login window.
         const login = new PopupMenu.PopupMenuItem(_('Login Window…'));
         login.connect('activate', () => {
             if (actions.canSwitchUser)

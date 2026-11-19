@@ -2,10 +2,9 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GdkPixbuf from 'gi://GdkPixbuf';
 
-// Asynchronous wallpaper loading and brightness of the strip under the bar.
-// Only gi:// imports, so this file can be tested with plain gjs.
+// Async wallpaper loading and strip brightness; gi:// only, testable with plain gjs.
 
-// Width the wallpaper is decoded at; enough to average a strip.
+// Decode width; enough to average a strip.
 const DECODE_WIDTH = 320;
 
 function readContents(file, cancellable) {
@@ -46,8 +45,7 @@ function decodeStream(stream, cancellable) {
     });
 }
 
-// GNOME slideshow / dynamic wallpapers are XML files that list images. The
-// first <file> (or <size> inside it) is close enough for a brightness guess.
+// Slideshow wallpapers are XML; the first <file> is enough for a brightness guess.
 export function firstImageFromXml(text, baseFile) {
     const m = /<(?:file|size)[^>]*>\s*([^<\s][^<]*?)\s*<\/(?:file|size)>/.exec(text);
     if (!m)
@@ -60,8 +58,7 @@ export function firstImageFromXml(text, baseFile) {
     return baseFile.get_parent()?.resolve_relative_path(path) ?? null;
 }
 
-// Resolves to a downscaled GdkPixbuf.Pixbuf, or throws. Never blocks the
-// main loop: every read and the decode run asynchronously.
+// Resolves to a downscaled Pixbuf, or throws; all reads and decoding are async.
 export async function loadWallpaper(uri, cancellable) {
     let file = Gio.File.new_for_uri(uri);
     if (/\.xml$/i.test(uri)) {
@@ -83,9 +80,8 @@ export async function loadWallpaper(uri, cancellable) {
     }
 }
 
-// Which rows and columns of the image end up under the strip at the top of
-// the monitor, following org.gnome.desktop.background picture-options.
-// Returns null when the strip shows only the background color.
+// Image region under the top strip per picture-options; null if only the
+// background color shows there.
 export function stripRegion(imgW, imgH, monW, monH, stripH, options) {
     stripH = Math.max(1, stripH);
     switch (options) {
@@ -116,8 +112,7 @@ export function stripRegion(imgW, imgH, monW, monH, stripH, options) {
     }
 }
 
-// Average color and perceived lightness (Rec. 601 luma of the gamma-encoded
-// values, 0..1) of a region of a pixbuf.
+// Average color and Rec. 601 luma (0..1, gamma-encoded) of a pixbuf region.
 export function averageRegion(pixbuf, region) {
     const bytes = pixbuf.read_pixel_bytes().toArray();
     const stride = pixbuf.get_rowstride();

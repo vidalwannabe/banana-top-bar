@@ -5,11 +5,8 @@ import {dbusCall, isCancelled, ITEM_IFACE} from './dbus.js';
 
 const REFRESH_DELAY = 80; // ms; coalesces bursts of New* signals
 
-// The D-Bus side of one StatusNotifierItem: reads its properties, follows
-// its signals and calls its methods. Never throws into the caller; failures
-// are logged and the item keeps its last known state.
-//
-// Signals (JS): 'ready' (first properties arrived), 'changed', 'vanished'.
+// D-Bus side of one StatusNotifierItem. Never throws: failures are logged and the
+// last state kept. Emits 'ready', 'changed', 'vanished'.
 export class StatusNotifierItem extends Signals.EventEmitter {
     constructor(connection, busName, objectPath, log) {
         super();
@@ -87,8 +84,7 @@ export class StatusNotifierItem extends Signals.EventEmitter {
             this._queueRefresh();
     }
 
-    // Tells whether the item implements Activate. libappindicator items do
-    // not list it; for them a left click opens the menu.
+    // libappindicator items don't list Activate; for them a left click opens the menu.
     async _introspect() {
         try {
             const reply = await dbusCall(this._connection, this._uniqueName, this.objectPath,

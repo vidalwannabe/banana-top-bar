@@ -5,14 +5,8 @@ import {
     OwnedName, WatcherIface, WATCHER_NAME, WATCHER_PATH, DEFAULT_ITEM_PATH,
 } from './dbus.js';
 
-// Our own org.kde.StatusNotifierWatcher, exported at /StatusNotifierWatcher
-// on a private session bus connection.
-//
-// Signals (JS):
-//   'item-added'   (id, busName, objectPath)
-//   'item-removed' (id)
-//   'acquired'     the name is ours
-//   'lost'         the name could not be owned or was taken away
+// Our org.kde.StatusNotifierWatcher at /StatusNotifierWatcher on a private connection.
+// Emits 'item-added' (id, busName, objectPath), 'item-removed' (id), 'acquired', 'lost'.
 export class StatusNotifierWatcher extends Signals.EventEmitter {
     constructor(connection, log) {
         super();
@@ -134,8 +128,7 @@ export class StatusNotifierWatcher extends Signals.EventEmitter {
             return;
         const item = {busName, path, watchId: 0};
         this._items.set(id, item);
-        // The vanished callback also runs right away when the name has no
-        // owner (anymore) at the time we start watching.
+        // The vanished callback also fires at once if the name has no owner.
         item.watchId = Gio.bus_watch_name_on_connection(this._connection,
             busName, Gio.BusNameWatcherFlags.NONE, null, () => {
                 try {

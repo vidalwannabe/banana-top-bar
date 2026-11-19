@@ -1,4 +1,1 @@
-/* Core styles. */
-
-/* Name labels under bar buttons (src/shared/tooltip.js) use GNOME's dock
-   label style (.dash-label), so they follow the theme like the dock's. */
+/* Tooltips (src/shared/tooltip.js) reuse GNOME's .dash-label style, so they follow the theme. */

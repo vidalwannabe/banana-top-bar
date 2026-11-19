@@ -1,6 +1,4 @@
-// Test-only stand-in for resource:///org/gnome/shell/misc/signals.js, which
-// plain gjs cannot load. run.sh compiles this file into a GResource at that
-// path, so model.js imports it unchanged.
+// Stand-in for the Shell's misc/signals.js; run.sh compiles it into a GResource at that path.
 const Signals = imports.signals;
 
 export class EventEmitter {}

@@ -10,8 +10,8 @@ import {Connections} from '../shared/signals.js';
 
 const ICON_SIZE = 32;
 
-// Kills every process of `app` with SIGKILL. Never touches the Shell itself
-// or PID 1. Apps without a known PID (rare) get their windows killed instead.
+// SIGKILLs every process of `app`, never the Shell or PID 1; apps without a PID
+// get their windows killed instead.
 export function forceQuitApp(app, log) {
     const shellPid = new Gio.Credentials().get_unix_pid();
     const pids = [...new Set(app.get_pids())].filter(pid => pid > 1 && pid !== shellPid);
@@ -32,8 +32,7 @@ export function forceQuitApp(app, log) {
     }
 }
 
-// One row in the app list: icon and name; a toggle button so the list keeps
-// a single selection.
+// App list row; a toggle button keeps the list single-selection.
 const AppRow = GObject.registerClass(
 class AppRow extends St.Button {
     _init(app) {
@@ -160,8 +159,7 @@ class ForceQuitDialog extends ModalDialog.ModalDialog {
         for (const app of apps) {
             const row = new AppRow(app);
             row.connect('clicked', () => this._select(row));
-            // Moving through the list with the keyboard selects, like macOS,
-            // so Return then force quits the highlighted app.
+            // Keyboard focus selects, like macOS, so Return force quits the highlighted app.
             row.connect('key-focus-in', () => this._select(row));
             this._list.add_child(row);
             if (app === previous)

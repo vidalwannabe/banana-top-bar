@@ -1,14 +1,6 @@
-// Renders MenuItems (../model.js) into GNOME Shell popup menus.
-//
-//   fillPopupMenu(popupMenu, source, items) -> PopupBaseMenuItem[]
-//
-// `popupMenu` is any PopupMenu.PopupMenuBase (PopupMenu, PopupSubMenu,
-// PopupMenuSection). Invisible items are skipped, separators are tidied,
-// toggles become ornaments, accelerators are shown on the right, submenus
-// expand in place (nested ones too) and call source.aboutToShow() when they
-// open. Activating an item calls source.activate(item). Every call into the
-// source is guarded: a broken app menu only logs. Used by the menu bar and by
-// the status-tray module for app indicator menus; keep the signature stable.
+// Renders MenuItems into Shell popup menus. Submenus expand in place (nested too)
+// and call aboutToShow(); every source call is guarded, so a broken app menu only
+// logs. Also used by the status tray: keep fillPopupMenu's signature stable.
 import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
@@ -54,8 +46,7 @@ class BananaMenuItem extends PopupMenu.PopupBaseMenuItem {
     }
 });
 
-// A submenu that expands in place. Unlike the stock item it can be nested:
-// opening it only closes its open siblings, not its parent.
+// Expands in place and can nest: opening it closes only its siblings, not its parent.
 export const BananaSubMenuItem = GObject.registerClass(
 class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
     _init({label = '', icon = null, mnemonic = null} = {}) {
@@ -76,8 +67,7 @@ class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
                 log.error('submenu close failed:', e);
             }
         }
-        // A first-level submenu keeps the stock behavior, so the top menu
-        // knows which submenu is open (keyboard navigation, closing).
+        // First-level submenus keep stock behavior, so the top menu tracks the open one.
         if (!(this._parent instanceof PopupMenu.PopupSubMenu)) {
             super._subMenuOpenStateChanged(menu, open);
             return;
@@ -200,8 +190,7 @@ function renderChildren(menu, source, item, depth) {
     return out;
 }
 
-// Asks the source to update `item` before it opens and re-renders `menu`
-// when the children changed. Returns the promise (resolves to a boolean).
+// Runs aboutToShow before `item` opens; re-renders `menu` if its children changed.
 export function refreshOnOpen(menu, source, item, depth = 1) {
     watch(menu);
     const generation = (menu._bananaGeneration ?? 0) + 1;
@@ -245,23 +234,20 @@ export function fillPopupMenu(popupMenu, source, items) {
     return renderList(popupMenu, source, items, 0);
 }
 
-// Renders the children of a top-level `item` into `menu` without asking the
-// app anything (no aboutToShow), for menus drawn ahead of time.
+// Renders a top-level item's children without aboutToShow, for menus drawn ahead.
 export function renderTopMenu(menu, source, item) {
     watch(menu);
     renderChildren(menu, source, item, 1);
 }
 
-// Renders the children of a top-level `item` into `menu`, with a placeholder
-// when it has none yet, then calls aboutToShow and re-renders on change.
+// Like renderTopMenu, with a placeholder while empty, then aboutToShow and re-render.
 export function fillTopMenu(menu, source, item) {
     watch(menu);
     renderChildren(menu, source, item, 1);
     return refreshOnOpen(menu, source, item, 1);
 }
 
-// Renders a list of built-in actions (app, window and desktop menus):
-//   {label, run, sensitive, ornament, accel} or {separator: true}
+// Renders built-in actions: {label, run, sensitive, ornament, accel} or {separator: true}.
 export function fillActions(menu, actions) {
     const out = [];
     for (const action of actions) {

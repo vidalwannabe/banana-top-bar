@@ -2,15 +2,13 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import {isCancelled, readFirst, readText, systemCall} from './util.js';
 
-// Facts for the About dialog, all read asynchronously. Every getter resolves
-// to a string or null (unknown); none of them throws except on cancellation.
+// About dialog facts, read async; each resolves to a string or null, throwing only on cancel.
 
 export async function getHostInfo(cancellable) {
     const props = await systemCall('org.freedesktop.hostname1', '/org/freedesktop/hostname1',
         'org.freedesktop.DBus.Properties', 'GetAll',
         new GLib.Variant('(s)', ['org.freedesktop.hostname1']), cancellable);
-    // Read only string properties: unpacking everything would warn about the
-    // 64-bit OperatingSystemSupportEnd value.
+    // Only string properties: unpacking all warns on the 64-bit OperatingSystemSupportEnd.
     const dict = props?.get_child_value(0) ?? null;
     const p = new Proxy({}, {
         get: (_t, key) => {
@@ -86,8 +84,7 @@ export async function getMemory(cancellable) {
     return GLib.format_size_full(kb * 1024, GLib.FormatSizeFlags.IEC_UNITS);
 }
 
-// Graphics: switcheroo-control names every GPU (as GNOME Settings does);
-// otherwise look the DRM cards' PCI ids up in pci.ids; otherwise the driver.
+// GPU names from switcheroo-control (like GNOME Settings), else pci.ids, else the driver.
 export async function getGraphics(cancellable) {
     const reply = await systemCall('net.hadess.SwitcherooControl', '/net/hadess/SwitcherooControl',
         'org.freedesktop.DBus.Properties', 'Get',
@@ -133,8 +130,7 @@ function lookupPciName(ids, vendor, device) {
         return null;
     const vendorEnd = ids.indexOf('\n', vendorAt);
     const vendorName = ids.slice(vendorAt + vendor.length + 2, vendorEnd).trim();
-    // The vendor's devices follow, one per line starting with a tab, until
-    // the next line that does not start with a tab.
+    // The vendor's devices follow on tab-indented lines.
     const rest = ids.slice(vendorEnd + 1);
     const end = rest.search(/^[^\t#\n]/m);
     const block = end < 0 ? rest : rest.slice(0, end);

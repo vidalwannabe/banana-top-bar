@@ -3,19 +3,9 @@ import GLib from 'gi://GLib';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 
-// com.canonical.AppMenu.Registrar: X11 apps (Qt, Electron, Chromium,
-// LibreOffice, JetBrains, GTK 3 with appmenu-gtk-module) register their
-// DBusMenu here by X window id.
-//
-// When the name is free, this class serves it. When another process owns it,
-// this class is a client of that registrar instead. Either way:
-//   lookup(xid) -> {service, path} | null
-//   lookupByPid(pid) -> {service, path} | null (server mode only)
-//   signal 'changed' (registrar, xid) when a window's entry appears, changes
-//   or goes away; 'pid-changed' (registrar, pid) once a registrant's process
-//   is known.
-// Pure Gio: no Shell or Meta imports, so it can be tested with plain gjs
-// (only signals.js needs a shim there).
+// com.canonical.AppMenu.Registrar, where X11 apps register DBusMenus by window
+// id. Serves the name when free, else is a client of its owner. Emits 'changed'
+// (xid) and 'pid-changed' (pid). Pure Gio, so plain gjs can test it.
 
 const NAME = 'com.canonical.AppMenu.Registrar';
 const PATH = '/com/canonical/AppMenu/Registrar';
@@ -44,14 +34,12 @@ const IFACE = `<node>
   </interface>
 </node>`;
 
-// Upper bound on registered windows, so a misbehaving client cannot grow the
-// map without limit.
+// Caps registered windows so a bad client can't grow the map.
 const MAX_WINDOWS = 4096;
 
 const log = makeLogger('menu-backend');
 
-// Registrations outlive a disable/enable cycle (GNOME disables extensions
-// while the screen is locked): Qt apps register only once.
+// Kept across disable/enable (GNOME disables extensions on lock): Qt registers once.
 const kept = new Map(); // xid -> {service, path, pid, cgroup, serial}
 
 export class Registrar extends Signals.EventEmitter {
@@ -97,9 +85,7 @@ export class Registrar extends Signals.EventEmitter {
         this._mode = 'none';
     }
 
-    // The newest entry registered by the process `pid`. Apps on Wayland
-    // (Qt) register with a window id that matches no X window, so the
-    // backend falls back to the window's process.
+    // Newest entry from process `pid`: Wayland Qt apps register an id matching no X window.
     lookupByPid(pid) {
         if (!pid)
             return null;
@@ -133,9 +119,8 @@ export class Registrar extends Signals.EventEmitter {
                 } catch {
                     return;
                 }
-                // Sandboxed apps (Flatpak) talk to the bus through a proxy, a
-                // different process from their windows; both live in the same
-                // systemd scope, which is how their windows are found.
+                // Flatpak apps reach the bus through a proxy (another pid); the shared
+                // systemd scope links it to their windows.
                 readCgroup(entry.pid, this._cancellable).then(cgroup => {
                     if (!cgroup)
                         return;
@@ -163,8 +148,7 @@ export class Registrar extends Signals.EventEmitter {
             return;
         this._stopClient();
         this._entries.clear();
-        // Restore registrations from before the last disable; services that
-        // went away meanwhile are dropped by their name watch.
+        // Restore registrations from before disable; name watches drop vanished services.
         for (const [xid, e] of kept) {
             this._entries.set(xid, e);
             this._serial = Math.max(this._serial, e.serial);
@@ -323,8 +307,7 @@ export class Registrar extends Signals.EventEmitter {
     }
 }
 
-// A process's cgroup (its systemd scope, such as
-// app-flatpak-net.pcsx2.PCSX2-1234.scope), read asynchronously; null on error.
+// A process's systemd scope (e.g. app-flatpak-...-1234.scope), read async; null on error.
 export function readCgroup(pid, cancellable = null) {
     return new Promise(resolve => {
         if (!pid) {
@@ -338,8 +321,7 @@ export function readCgroup(pid, cancellable = null) {
                 // cgroup v2: one line, "0::/path".
                 const line = text.split('\n').find(l => l.startsWith('0::')) ?? text.split('\n')[0];
                 const path = line.slice(line.indexOf('::') + 2);
-                // Only app scopes identify an app; a shared slice would match
-                // unrelated processes.
+                // Only app scopes identify an app; a shared slice matches unrelated processes.
                 resolve(/\.scope$/.test(path) && /\/app-/.test(path) ? path : null);
             } catch {
                 resolve(null);

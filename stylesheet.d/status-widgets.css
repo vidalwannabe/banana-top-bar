@@ -1,6 +1,4 @@
-/* status-widgets: clock, search, split indicators, DND, now playing,
-   privacy, user switcher and the control center look of quick settings.
-   Every selector starts with .banana-status-widgets-. */
+/* Status widgets: clock, search, split icons, DND, now playing, privacy, user switcher. */
 
 .banana-status-widgets-clock-button {
   padding: 0 8px;
@@ -25,8 +23,7 @@
   spacing: 12px;
 }
 
-/* Privacy indicators, colored like macOS (more specific than the bar's
-   text color, so they keep their color). */
+/* Privacy colors like macOS; more specific than the bar's text color. */
 #panel.banana-top-bar .panel-button .banana-status-widgets-privacy-mic StIcon.system-status-icon {
   color: #ff9f0a;
 }
@@ -37,23 +34,19 @@
   color: #bf5af2;
 }
 
-/* One spacing for every item on the right of the bar (ours, GNOME's and
-   other extensions'): the same side padding on each button and no extra
-   padding around icons, so separate icons sit evenly apart. */
+/* Same side padding on every right-side button and none around icons, so
+   separate icons sit evenly. */
 #panel.banana-top-bar #panelRight .panel-button {
   -natural-hpadding: 6px;
   -minimum-hpadding: 4px;
 }
-/* Only the padding: GNOME already drops it for grouped icons and keeps
-   their 4 px margins, so Quick Settings' own group stays as GNOME draws it. */
+/* Only the padding: GNOME keeps grouped icons' 4 px margins, so Quick Settings' group looks stock. */
 #panel.banana-top-bar #panelRight .panel-button .system-status-icon {
   padding: 0;
 }
 
-/* Separate icons on: every item on the right gets exactly the same room,
-   whatever its own structure or margins (ours, GNOME's, other extensions'
-   and ones that appear later): no icon margin or padding, the same side
-   padding on each button, 4 px between an icon and its own text. */
+/* Separate icons: identical room for every right-side item, whatever its structure:
+   no icon margin or padding, equal side padding, 4 px between an icon and its text. */
 #panel.banana-top-bar.banana-status-widgets-split-icons #panelRight .panel-button {
   -natural-hpadding: 9px;
   -minimum-hpadding: 6px;

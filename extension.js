@@ -11,8 +11,7 @@ import {GlobalMenuModule} from './src/menus/ui/index.js';
 import {StatusTrayModule} from './src/status/tray/index.js';
 import {StatusWidgetsModule} from './src/status/widgets/index.js';
 
-// Order matters: modules that add widgets to the bar come first, then the ones
-// that arrange or restyle the bar as a whole. disable() runs in reverse.
+// Widget modules first, then those that restyle the whole bar; disable() runs in reverse.
 const MODULES = [
     ['enable-system-menu', SystemMenuModule],
     ['enable-global-menu', GlobalMenuModule],

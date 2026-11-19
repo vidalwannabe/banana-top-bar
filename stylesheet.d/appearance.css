@@ -1,20 +1,17 @@
-/* Appearance: the bar's own background is cleared while the appearance
-   module draws its background layer (color + blur) right below it. */
+/* Cleared while the appearance module draws its background layer below the bar. */
 #panel.banana-top-bar {
   transition-duration: 200ms;
 }
 
-/* No box-shadow either: themes and extensions (Shell Color Manager draws the
-   bar's bottom line as a box-shadow) would otherwise paint it under the whole
-   see-through bar. */
+/* No box-shadow either: some themes (Shell Color Manager) draw the bottom line
+   with one, under the whole see-through bar. */
 #panel.banana-top-bar.banana-appearance-clear {
   background-color: transparent;
   box-shadow: none;
 }
 
-/* Light text and icons (dark wallpaper or dark tint). Hover and pressed
-   states clear the theme's own button background (Shell Color Manager paints
-   a fixed dark one) and use a highlight that matches the text color. */
+/* Light text. Hover/pressed clear the theme's button background (Shell Color
+   Manager's is fixed dark) and use a highlight matching the text. */
 #panel.banana-top-bar.banana-appearance-text-light .panel-button {
   color: #ffffff;
 }
@@ -58,8 +55,7 @@
   background-color: #222226;
 }
 
-/* Icons and labels inside the buttons take the same color as the text,
-   even where a theme or another extension colors them on their own. */
+/* Icons and labels follow the text color, even where themes color them. */
 #panel.banana-top-bar.banana-appearance-text-light .panel-button StIcon,
 #panel.banana-top-bar.banana-appearance-text-light .panel-button StLabel {
   color: #ffffff;

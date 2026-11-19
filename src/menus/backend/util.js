@@ -1,7 +1,6 @@
 import GLib from 'gi://GLib';
 
-// Helpers shared by the menu readers. No Shell imports here, so the readers
-// can run under plain `gjs -m` in tests.
+// Helpers for the menu readers; no Shell imports, so tests run under plain gjs.
 
 // Limits that protect the Shell from apps that export huge or cyclic menus.
 export const MAX_DEPTH = 8;        // submenu nesting levels below the bar
@@ -9,8 +8,7 @@ export const MAX_SECTION_DEPTH = 8; // nested GMenuModel sections
 export const MAX_ITEMS = 2000;     // MenuItems in one MenuSource
 export const DEBOUNCE_MS = 50;
 
-// Runs `callback` once, `ms` after the last schedule() call. destroy()
-// removes any pending GLib source.
+// Runs `callback` once, `ms` after the last schedule(); destroy() cancels it.
 export class Debouncer {
     constructor(ms, callback) {
         this._ms = ms;
@@ -28,7 +26,6 @@ export class Debouncer {
         });
     }
 
-    // Runs the pending callback now, if any.
     flush() {
         if (!this._id)
             return;
@@ -48,9 +45,8 @@ export class Debouncer {
     }
 }
 
-// Resolves (to true) when `object` emits `signal`, or (to false) after `ms`.
-// `pending` is a Set owned by the caller: cancelAll(pending) on destroy
-// resolves every wait at once and removes its handler and timer.
+// Resolves true on `signal`, false after `ms`; cancelAll(pending) resolves
+// and cleans up every wait.
 export function waitForSignal(object, signal, ms, pending) {
     return new Promise(resolve => {
         let handler = 0, timer = 0;
@@ -146,8 +142,7 @@ export function gtkAccelToLabel(accel) {
     return joinAccel(mods, rest);
 }
 
-// DBusMenu 'shortcut' value ([['Control', 'S']]) to display form ('Ctrl+S').
-// Only the first key combination is shown.
+// DBusMenu shortcut ([['Control', 'S']]) to 'Ctrl+S'; only the first combination.
 export function dbusmenuShortcutToLabel(shortcut) {
     if (!Array.isArray(shortcut) || !Array.isArray(shortcut[0]))
         return null;
@@ -159,9 +154,8 @@ export function dbusmenuShortcutToLabel(shortcut) {
     return joinAccel(mods, key);
 }
 
-// A string that changes whenever anything the UI shows changes. Used to skip
-// 'changed' signals that would not change the menus.
-// `skipChildrenOf`: an item id whose children are left out.
+// Changes whenever anything the UI shows changes, to skip no-op 'changed';
+// leaves out the children of `skipChildrenOf`.
 export function treeSignature(items, skipChildrenOf = null) {
     const walk = list => list.map(i => [
         i.id, i.type, i.label, i.enabled, i.visible, i.toggle, i.toggled,
@@ -197,8 +191,7 @@ export function makeItem(props) {
     };
 }
 
-// Drops separators at the start and end and collapses runs of separators,
-// counting only visible items.
+// Trims edge separators and collapses runs, counting only visible items.
 export function tidySeparators(items) {
     const out = [];
     let pendingSeparator = null;

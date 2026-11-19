@@ -16,10 +16,8 @@ const APPINDICATOR_UUID = 'appindicatorsupport@rgcjonas.gmail.com';
 const MODE_KEY = 'tray-host-mode';
 const WATCHER_IFACE = 'org.kde.StatusNotifierWatcher';
 
-// Decides whether we show app status icons, and where they come from:
-//   'watcher': we own org.kde.StatusNotifierWatcher (our watcher.js),
-//   'client':  another process owns it; we read its list as a host,
-//   'none':    someone else shows the icons (auto mode) or mode is off.
+// Decides whether and how we show app status icons: 'watcher' (we own the SNI
+// watcher), 'client' (we read another's list) or 'none'.
 export class TrayHost {
     constructor(settings, log) {
         this._settings = settings;
@@ -116,8 +114,7 @@ export class TrayHost {
             this._watcher.connect('item-added', (_w, id, bus, path) => this._addItem(id, bus, path));
             this._watcher.connect('item-removed', (_w, id) => this._removeItem(id));
             this._watcher.connect('lost', () => {
-                // Another process got the name first; the owner watch
-                // tells us who, and _evaluate() picks client or none.
+                // Another process won the name; the owner watch tells us who.
                 this._log.debug('StatusNotifierWatcher name taken');
                 if (this._state === 'watcher') {
                     this._stopSource();
@@ -167,8 +164,7 @@ export class TrayHost {
         entry.button = button;
         const box = Main.panel._rightBox;
         const qs = Main.panel.statusArea.quickSettings?.container;
-        // App icons go before our own widgets (and the split system icons),
-        // like the app icons sit left of the system ones on macOS.
+        // App icons go before our widgets and the system icons, as on macOS.
         const children = box.get_children();
         const ours = Object.entries(Main.panel.statusArea)
             .filter(([r]) => r.startsWith('banana-') && !r.startsWith('banana-tray-'))
@@ -219,8 +215,7 @@ export class TrayHost {
     }
 }
 
-// Host side of somebody else's StatusNotifierWatcher (mode 'own' while the
-// name is taken): follows its item list and registers us as a host.
+// Host side of someone else's StatusNotifierWatcher: follows its items, registers us.
 class WatcherClient {
     constructor(connection, owner, log, {onAdd, onRemove}) {
         this._connection = connection;

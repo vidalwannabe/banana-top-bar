@@ -6,10 +6,8 @@ import {Connections} from '../../shared/signals.js';
 // Prefix for CSS classes owned by this module (see stylesheet.d/status-widgets.css).
 export const CSS_PREFIX = 'banana-status-widgets';
 
-// Default left-to-right order of our buttons in the right box, all of them
-// before quickSettings. The status-tray module applies the user's order later.
-// The split system icons come last, right before Quick Settings, in GNOME's
-// own order, so they sit where the Quick Settings icons were.
+// Default order of our right-box buttons, all before quickSettings (the tray module
+// applies the user's order). Split icons come last, in GNOME's order.
 const DEFAULT_ORDER = [
     'now-playing',
     'user-switcher',
@@ -26,9 +24,7 @@ function rankOf(name) {
     return i < 0 ? DEFAULT_ORDER.length : i;
 }
 
-// Adds `button` (a PanelMenu.Button) as `banana-<name>` to the right box,
-// before quickSettings and after the widgets of ours that come before it in
-// DEFAULT_ORDER.
+// Adds `button` as banana-<name> to the right box, before quickSettings, per DEFAULT_ORDER.
 export function addToPanel(name, button) {
     const box = Main.panel._rightBox;
     const children = box.get_children();
@@ -72,9 +68,8 @@ export function getString(settings, key, fallback) {
     return settings.settings_schema.has_key(key) ? settings.get_string(key) : fallback;
 }
 
-// Takes stock actors out of their parent and puts them back exactly where
-// they were. Used to hide stock indicators without fighting the stock code
-// that keeps setting their `visible` property.
+// Detaches stock actors and restores them in place, to hide them without fighting
+// stock code that keeps setting `visible`.
 export class StockStash {
     constructor() {
         this._entries = [];
@@ -110,8 +105,7 @@ export class StockStash {
         this._put(entry);
     }
 
-    // Takes out again any stashed actor that someone put back meanwhile
-    // (for example the Panel after a session mode update).
+    // Detaches stashed actors someone put back (e.g. the Panel after a session mode update).
     recheck() {
         for (const entry of [...this._entries]) {
             let parent = null;
@@ -149,9 +143,7 @@ export class StockStash {
     }
 }
 
-// Base class for one widget of the module. The module calls enable() when
-// the widget's keys say it should be shown and disable() otherwise.
-// disable() must undo everything enable() did.
+// Base for one widget; disable() must undo everything enable() did.
 export class Widget {
     constructor(module) {
         this.module = module;
@@ -183,8 +175,7 @@ export class Widget {
         return this.connections.connect(this.settings, `changed::${key}`, callback);
     }
 
-    // GLib timeout tracked for disable(). `callback` returns
-    // GLib.SOURCE_CONTINUE or GLib.SOURCE_REMOVE like a normal source.
+    // Tracked GLib timeout; `callback` returns SOURCE_CONTINUE or SOURCE_REMOVE.
     timeout(ms, callback) {
         const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
             let ret = GLib.SOURCE_REMOVE;
@@ -218,9 +209,7 @@ export class Widget {
         return id;
     }
 
-    // Calls `callback` once after each session mode update (lock, unlock),
-    // after the Panel's own handler: Panel._updatePanel puts the stock
-    // items back in their boxes and shows them again.
+    // Runs `callback` after each session mode update, after Panel._updatePanel re-shows stock items.
     onSessionUpdated(callback) {
         let pending = 0;
         this.connections.connect(Main.sessionMode, 'updated', () => {
@@ -253,8 +242,7 @@ export class Widget {
         return b;
     }
 
-    // Calls `callback(quickSettings)` once the stock quick settings finished
-    // building their indicators (QuickSettings._setupIndicators is async).
+    // Runs `callback(quickSettings)` once its async _setupIndicators finished.
     whenQuickSettingsReady(callback) {
         const ready = () => {
             const qs = Main.panel.statusArea.quickSettings;

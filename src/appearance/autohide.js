@@ -7,27 +7,13 @@ import {getPointerWatcher} from 'resource:///org/gnome/shell/ui/pointerWatcher.j
 import {BananaModule} from '../shared/module.js';
 import {Timers, readSetting} from './util.js';
 
-// Auto-hide for the primary bar (key enable-autohide).
-//
-// autohide-mode:
-//   never       the Shell's own behavior; the module changes nothing
-//   fullscreen  hidden over full-screen windows, revealed at the top edge
-//   desktop     hidden while no window is shown on the primary monitor
-//   always      always hidden; windows use the full height (no struts)
-//
-// How: panelBox's chrome data in LayoutManager is changed in place (no
-// trackFullscreen, so the Shell no longer hides the box itself; no struts in
-// `always`; no input region while hidden) and restored exactly on disable.
-// Main.panel slides up by translation_y inside panelBox, which clips it, so
-// the appearance module's background layer (bound to that translation)
-// follows. A 1 px strip at the top edge reveals the bar after reveal-delay;
-// a pointer watcher hides it again after hide-delay once the pointer leaves.
-// The bar stays shown in the overview, outside the user session (lock
-// screen), while a bar menu is open and while key focus is in the bar.
+// Auto-hide for the primary bar (modes: never, fullscreen, desktop, always).
+// Edits panelBox's LayoutManager chrome data in place (no trackFullscreen, no
+// struts in `always`, no input while hidden) and restores it on disable.
 
 const SLIDE_MS = 200;
 const WATCH_MS = 100;
-// Extra pixels below the bar the pointer may wander before hiding starts.
+// Pointer slack below the bar before hiding starts.
 const LEAVE_MARGIN = 8;
 
 export class AutohideModule extends BananaModule {
@@ -172,7 +158,7 @@ export class AutohideModule extends BananaModule {
         this._mode = 'never';
     }
 
-    // LayoutManager's record for panelBox (private, present in GNOME 48).
+    // LayoutManager's private record for panelBox (GNOME 48).
     _chromeData() {
         const index = this._layout._findActor?.(this._panelBox) ?? -1;
         return index >= 0 ? this._layout._trackedActors[index] : null;
@@ -199,7 +185,6 @@ export class AutohideModule extends BananaModule {
             this._timers.idle('sync', () => this._sync());
     }
 
-    // True when the mode wants the bar out of the way right now.
     _modeWantsHidden() {
         const monitor = this._layout.primaryMonitor;
         // Never draw over a full-screen window unless revealed.
@@ -224,15 +209,12 @@ export class AutohideModule extends BananaModule {
             !w.minimized && w.get_monitor() === primary && w.showing_on_its_workspace?.() !== false);
     }
 
-    // Reasons to keep the bar shown regardless of the mode.
     _mustShow() {
         if (Main.overview.visible || Main.overview.animationInProgress)
             return true;
-        // Lock screen, login screen and other non-user modes.
         if (Main.sessionMode.isLocked || Main.sessionMode.isGreeter || !Main.sessionMode.hasWindows)
             return true;
-        // Any panel menu, including ones with their own manager (the status
-        // area's Alt + right click menu), or a dialog holds a modal grab.
+        // Includes menus with their own manager (status area's Alt + right click menu).
         if (Main.panel.menuManager.activeMenu || Main.modalCount > 0)
             return true;
         return this._focusInBar();
@@ -247,8 +229,7 @@ export class AutohideModule extends BananaModule {
         if (this._mode === 'never' || this._panelGone)
             return;
         if (this._mustShow()) {
-            // A menu opened from the keyboard must be placed against the
-            // shown bar, so show it at once.
+            // A keyboard-opened menu is placed against the shown bar: show it at once.
             this._show(animate && !Main.panel.menuManager.activeMenu && !this._focusInBar());
             return;
         }
@@ -280,10 +261,8 @@ export class AutohideModule extends BananaModule {
         this._startWatch();
     }
 
-    // A full-screen window is drawn straight to the screen (unredirected),
-    // which skips the Shell's own drawing: a bar shown over it would vanish
-    // as soon as its slide animation ends. Keep the compositor drawing while
-    // the bar is shown over a full-screen window.
+    // A full-screen window is unredirected, so a bar shown over it vanishes once
+    // its slide ends: keep the compositor drawing while it is shown.
     _syncUnredirect() {
         const want = this._mode !== 'never' && !this._hidden && !this._panelGone &&
             Boolean(this._layout.primaryMonitor?.inFullscreen);
@@ -391,9 +370,8 @@ export class AutohideModule extends BananaModule {
 
     // ---- overview in `always` mode -----------------------------------------
 
-    // Without struts the work area starts at the top of the monitor, so the
-    // overview would put its search entry under the shown bar. Move the
-    // overview's work area down by the bar's height.
+    // Without struts the overview's search entry sits under the bar: move its
+    // work area down by the bar height.
     _patchOverview() {
         const layout = Main.overview._overview?._controls?.layout_manager;
         if (!layout?._updateWorkAreaBox || !layout._workAreaBox)

@@ -1,6 +1,5 @@
-// The built-in menus (app menu, Window, Go, desktop) as lists of actions:
-//   {label, run, sensitive?, ornament?, accel?} or {separator: true}
-// The same lists feed the popup menus and the Help search.
+// Built-in menus (app, Window, Go, desktop) as action lists for popups and Help search:
+// {label, run, sensitive?, ornament?, accel?} or {separator: true}.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Meta from 'gi://Meta';
@@ -133,8 +132,7 @@ export function openUri(uri) {
     Main.overview.hide();
 }
 
-// The focused app's menu (macOS: the bold app name).
-//   state: {app, window, source, root}
+// The focused app's menu (macOS: the bold app name); state: {app, window, source, root}.
 export function appMenuActions(state) {
     const {app, window, source, root} = state;
     const name = appName(app, window);
@@ -195,9 +193,7 @@ export function appMenuActions(state) {
     return actions;
 }
 
-// The Window menu for the focused window.
-// windowList: false leaves out the list of the app's windows (when the app's
-// own Window menu, shown below, lists them already).
+// windowList: false drops the window list when the app's own Window menu has it.
 export function windowMenuActions(state, {windowList = true} = {}) {
     const {app, window} = state;
     if (!isAlive(window))

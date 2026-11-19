@@ -56,8 +56,7 @@ function sizeGroup(ctx) {
 
     const height = spinRow(ctx, 'panel-height', _('Bar Height'),
         _('In pixels; 0 keeps the height from the theme'));
-    // Show the special value 0 as words. Typing a number still works,
-    // because GTK parses the text only when it is a number.
+    // Shows 0 as words; typed numbers still parse.
     height.connect('output', row => {
         if (row.value !== 0)
             return false;

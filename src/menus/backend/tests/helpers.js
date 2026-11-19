@@ -1,8 +1,6 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
-// Small helpers for the backend tests.
-
 export function assert(cond, message = 'assertion failed') {
     if (!cond)
         throw new Error(message);
@@ -48,8 +46,7 @@ export async function until(cond, ms = 3000, what = 'condition') {
     }
 }
 
-// A second, private connection to the session bus, so the code under test
-// talks to a different unique name, as with a real app.
+// Private bus connection, so the tested code sees another unique name, like a real app.
 export function newSessionConnection() {
     const address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, null);
     return Gio.DBusConnection.new_for_address_sync(address,

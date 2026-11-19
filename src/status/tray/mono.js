@@ -3,14 +3,11 @@ import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// One-color app icons (a white or black glyph, like Claude's or many
-// Electron apps') are recolored with the bar's text color, the way symbolic
-// icons are. Colored icons stay as they are.
+// One-color app icons (white or black glyphs) take the bar's text color, like symbolic icons.
 
 const WHITE_EFFECT = 'banana-tray-mono-white';
 const TINT_EFFECT = 'banana-tray-mono-tint';
-// How different the channels of a pixel may be (0..255) and how much the
-// brightness may vary across the icon, for it to count as one color.
+// Max channel spread (0..255) and brightness variation for a one-color icon.
 const MAX_SATURATION = 28;
 const MAX_LUMINANCE_SPREAD = 48;
 const MIN_ALPHA = 40;
@@ -44,8 +41,7 @@ export function pixmapIsMonochrome(pixmap) {
     return looksMonochrome(bytes, pixmap.width * 4, pixmap.width, pixmap.height, [0, 1, 2, 3]);
 }
 
-// A PNG or SVG file shown as the icon.
-// Read each time: apps reuse a file name for a new picture (Chromium).
+// Re-read each time: apps reuse a file name for a new picture (Chromium).
 export function fileIsMonochrome(path) {
     return new Promise(resolve => {
         const file = Gio.File.new_for_path(path);
@@ -75,8 +71,7 @@ export function fileIsMonochrome(path) {
     });
 }
 
-// Turns the recoloring on or off for an St.Icon. While on, the tint follows
-// the icon's text color (the bar's light or dark text).
+// Toggles recoloring; the tint follows the icon's text color.
 export function setMonochrome(icon, on) {
     if (!on) {
         if (icon.get_effect(WHITE_EFFECT))
@@ -94,8 +89,7 @@ export function setMonochrome(icon, on) {
         return;
     }
     if (!icon.get_effect(WHITE_EFFECT)) {
-        // The effect added last runs first: the icon turns white, then the
-        // white is tinted with the text color.
+        // The last added effect runs first: whiten, then tint with the text color.
         icon.add_effect_with_name(TINT_EFFECT, new Clutter.ColorizeEffect());
         const white = new Clutter.BrightnessContrastEffect();
         white.set_brightness(1.0);
@@ -106,8 +100,7 @@ export function setMonochrome(icon, on) {
     syncTint(icon);
 }
 
-// Runs after the style change finished: a tint set while St recomputes the
-// style does not redraw the effect's cached picture.
+// Runs after the style change: a tint set during St's restyle doesn't redraw the effect.
 function syncTint(icon) {
     if (icon._bananaTintIdle)
         return;

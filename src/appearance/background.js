@@ -10,13 +10,9 @@ const BLUR_NAME = 'banana-appearance-blur';
 
 const TRANSPARENT = new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 0});
 
-// A layer drawn right below Main.panel: a color (eased) with an optional
-// blur of whatever is behind the bar. Main.panel itself is redirected
-// offscreen by the Shell, so a background blur cannot live on it.
-//
-// The outer actor follows panelBox (position, size, visibility, the startup
-// slide) and clips; the inner one follows Main.panel's own slide (auto-hide)
-// and opacity (dimming).
+// Layer below Main.panel: eased color plus optional blur (Main.panel is
+// redirected offscreen, so the blur can't live on it). The outer actor follows
+// panelBox and clips; the inner one follows Main.panel's slide and opacity.
 export class PanelBackground {
     constructor() {
         const panelBox = Main.layoutManager.panelBox;
@@ -58,8 +54,7 @@ export class PanelBackground {
         Main.layoutManager.uiGroup.insert_child_below(this._outer, panelBox);
     }
 
-    // color: {r, g, b} with alpha 0..1, or null for none. blurRadius in
-    // logical pixels, 0 for no blur.
+    // color {r, g, b} or null, alpha 0..1, blurRadius in logical px (0 = none).
     set({color, alpha = 1, blurRadius = 0, animate = true}) {
         const target = color
             ? new Cogl.Color({

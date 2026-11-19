@@ -1,10 +1,8 @@
 import GLib from 'gi://GLib';
 
-// Small helpers shared by the appearance and auto-hide modules. Only gi://
-// imports here, so the pure functions can be tested with plain gjs.
+// Helpers for appearance and auto-hide; gi:// imports only, so plain gjs can test them.
 
-// Named one-shot timeouts. Adding a name that is already pending replaces it,
-// and clear() removes every pending GLib source.
+// Named one-shot timeouts; re-adding a pending name replaces it.
 export class Timers {
     constructor() {
         this._ids = new Map();
@@ -21,8 +19,7 @@ export class Timers {
         this._ids.set(name, id);
     }
 
-    // Runs the callback on the next idle cycle; repeated calls before that
-    // collapse into one.
+    // Runs on the next idle; repeated calls before then collapse into one.
     idle(name, callback) {
         if (this._ids.has(name))
             return;
@@ -117,8 +114,7 @@ export function intersect(a, b) {
     return {x: x1, y: y1, width: x2 - x1, height: y2 - y1};
 }
 
-// Owns one fragment of an actor's inline style, so a module can add its
-// declarations without dropping the ones other code set.
+// Owns one fragment of an actor's inline style, keeping what other code set.
 export class InlineStyle {
     constructor(actor) {
         this._actor = actor;

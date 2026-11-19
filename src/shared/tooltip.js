@@ -4,10 +4,8 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const DELAY_MS = 600;
 
-// A name label under a bar button while the pointer rests on it.
-//   addTooltip(button, () => text)   // button: a PanelMenu.Button
-// The label hides when the pointer leaves, a menu opens or the button is
-// pressed, and goes away with the button.
+// Name label under a PanelMenu.Button while hovered: addTooltip(button, () => text).
+// Hides on leave, menu open or press; goes away with the button.
 export function addTooltip(button, getText) {
     let label = null;
     let timeoutId = 0;

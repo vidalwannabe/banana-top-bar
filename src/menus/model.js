@@ -1,50 +1,31 @@
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 
-// The contract between the menu backend (src/menus/backend/) and the menu UI
-// (src/menus/ui/). The backend turns DBusMenu and GMenuModel menus into this
-// format; the UI only ever reads this format. Neither side imports the other's
-// internals.
-//
-// MenuItem (plain object):
-//   id:        string, unique inside one MenuSource
-//   type:      'normal' | 'separator' | 'submenu'
-//   label:     string; '_' marks the mnemonic ('_File'), '__' is a literal '_'
-//   enabled:   boolean
-//   visible:   boolean
-//   toggle:    null | 'checkbox' | 'radio'
-//   toggled:   boolean (only meaningful when toggle is set)
-//   icon:      Gio.Icon | null
-//   accel:     string | null, display form such as 'Ctrl+Shift+S'
-//   action:    string | null, optional, the app's action name ('app.about'),
-//              so the UI can find About/Settings without matching labels
-//   children:  MenuItem[] (submenus; may be empty until aboutToShow resolves)
-//
-// MenuSource: one app window's menu bar.
-// After each 'changed', getRoot() returns new MenuItem objects: keep ids, not
-// objects, across changes. aboutToShow() updates `item.children` in place.
+// Contract between the menu backend and UI; neither imports the other's internals.
+// MenuItem: {id (unique per source), type ('normal' | 'separator' | 'submenu'),
+// label ('_' marks the mnemonic, '__' is a literal '_'), enabled, visible,
+// toggle (null | 'checkbox' | 'radio'), toggled, icon (Gio.Icon | null),
+// accel ('Ctrl+Shift+S' | null), action ('app.about' | null, finds About/Settings
+// without labels), children (submenus; may be empty until aboutToShow)}.
+// MenuSource: one window's menu bar. getRoot() returns new objects after each
+// 'changed': keep ids, not objects; aboutToShow() fills item.children in place.
 export class MenuSource extends Signals.EventEmitter {
-    // Top-level items, one per menu in the bar (File, Edit, ...). Each one
-    // normally has type 'submenu'.
+    // Top-level items, one per bar menu (normally submenus).
     getRoot() {
         return [];
     }
 
-    // Runs the item's action. `item` is an object returned by getRoot() or a
-    // descendant of one.
+    // Runs the item's action; `item` comes from the getRoot() tree.
     activate(_item) {}
 
-    // Call right before a submenu opens. Resolves to true when the submenu's
-    // children changed (the UI then re-reads `item.children`).
+    // Call before a submenu opens; resolves true if its children changed.
     async aboutToShow(_item) {
         return false;
     }
 
-    // Call when a submenu closes (DBusMenu sends the 'closed' event; GTK
-    // resets the submenu action). Optional for sources.
+    // Call when a submenu closes (DBusMenu 'closed', GTK resets the action). Optional.
     aboutToHide(_item) {}
 
-    // Optional: items of the GTK 3 app menu, for the UI's app-name menu.
-    // Sources without one return null.
+    // Optional: the GTK 3 app menu items for the app-name menu, or null.
     getAppMenu() {
         return null;
     }

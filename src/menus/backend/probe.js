@@ -1,19 +1,10 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-// Finds a DBusMenu that an app published but never registered.
-//
-// Some Qt apps (seen with PCSX2 in Flatpak) hide their own menu bar because
-// a registrar exists, export it on the bus at /MenuBar/<n>, and then never
-// call RegisterWindow. This looks for such a menu among the bus connections
-// of the processes in the window's own systemd app scope.
-//
-// Safety: read-only D-Bus calls (ListNames, GetConnectionUnixProcessID,
-// Introspect) with timeouts and a cancellable; only processes of the
-// window's app scope (cgroup.procs), only unique connection names, only
-// /MenuBar/<n> or /com/canonical/menu/<n> paths implementing
-// com.canonical.dbusmenu; hard limits on
-// how much is looked at.
+// Finds a DBusMenu an app exported but never registered (seen with Flatpak PCSX2:
+// Qt hides its menu bar when a registrar exists). Read-only, time-limited D-Bus
+// calls, only for unique names of processes in the window's app scope and only
+// /MenuBar/<n> or /com/canonical/menu/<n> paths.
 
 const DBUS = ['org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus'];
 const MENU_IFACE = 'com.canonical.dbusmenu';
@@ -54,10 +45,8 @@ function introspect(connection, name, path, cancellable) {
         null, '(s)', cancellable).then(([xml]) => xml).catch(() => '');
 }
 
-// `scope` is a cgroup path such as
-// /user.slice/.../app.slice/app-flatpak-net.pcsx2.PCSX2-123.scope.
-// Resolves to {service, path} or null.
-// `pidCache` (name -> pid) spares lookups of names already seen.
+// `scope`: a cgroup path (.../app-flatpak-net.pcsx2.PCSX2-123.scope). Resolves to
+// {service, path} or null; `pidCache` (name -> pid) spares repeat lookups.
 export async function probeMenuInScope(scope, cancellable, pidCache = new Map(), connection = Gio.DBus.session) {
     if (!/\/app-[^/]+\.scope$/.test(scope ?? '') || scope.includes('..'))
         return null;
