@@ -14,7 +14,8 @@ src/shared/               helpers every module may use (owner: core)
   focusTracker.js         services.focus: focused app and window
   panelExtras.js          services.panelExtras: widgets for secondary bars
   log.js                  makeLogger(tag)
-src/appearance/autohide.js  auto-hide and reveal; never colors (owner: appearance)
+src/appearance/autohide.js  auto-hide and reveal (owner: appearance)
+src/appearance/transparency.js  optional transparent bar with text for the wallpaper (owner: appearance)
 src/displays/             a bar on every monitor, dimming (owner: displays)
 src/system-menu/          banana menu in place of Activities (owner: system-menu)
 src/menus/model.js        MenuItem / MenuSource contract (owner: core)
@@ -74,9 +75,11 @@ CSS in `stylesheet.d/<owner>.css` (only its own file), and
 changing CSS; commit both. Prefix every selector with `.banana-<owner>-`, or
 scope stock selectors under `#panel.banana-top-bar` (the core adds the
 `banana-top-bar` class to `Main.panel` while the extension is enabled).
-Dynamic values (opacity) go through inline `set_style()`. Never set the
-bar's background, text, icon or pressed-button colors: those come from the
-GNOME Shell theme, which tools like Shell Color Manager recolor.
+Dynamic values (opacity) go through inline `set_style()`. The bar's
+background, text, icon and pressed-button colors come from the GNOME Shell
+theme (which tools like Shell Color Manager recolor). The one exception is the
+Transparent Bar option: it clears the background and picks light or dark text
+and icons for the wallpaper; pressed buttons stay the theme's.
 
 ## Shared services (`this.services`)
 
