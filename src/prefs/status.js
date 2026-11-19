@@ -44,6 +44,14 @@ function roleName(role) {
     };
     if (role in known)
         return known[role];
+    // D-Bus paths (GSConnect's /org/gnome/Shell/Extensions/GSConnect/Device/<id>):
+    // the meaningful parts.
+    if (role.startsWith('/')) {
+        const parts = role.split('/').filter(p => p &&
+            !/^(org|com|io|net|gnome|Shell|Extensions)$/.test(p) && !/^[0-9a-f]{12,}$/i.test(p));
+        if (parts.length)
+            return parts.join(' ');
+    }
     const words = role
         .replace(/^banana-/, '')
         .replace(/([a-z])([A-Z])/g, '$1 $2')
@@ -88,6 +96,40 @@ class StatusItems {
         ctx.onSetting('status-order', () => this.#rebuild());
         ctx.onSetting('status-known', () => this.#rebuild());
         ctx.onSetting('status-hidden', () => this.#syncSwitches());
+        ctx.onSetting('status-shown', () => this.#syncShown());
+        ctx.onSetting('status-names', () => this.#syncNames());
+    }
+
+    // Program names the extension found (src/status/names.js); a guess until then.
+    #name(role) {
+        try {
+            const names = this.#ctx.settings.get_value('status-names').deepUnpack();
+            if (names[role])
+                return names[role];
+        } catch {}
+        return roleName(role);
+    }
+
+    #syncNames() {
+        for (const [role, {row}] of this.#rows)
+            row.title = GLib.markup_escape_text(this.#name(role), -1);
+    }
+
+    // Items their own app hides right now: say so, since moving them changes nothing.
+    #syncShown() {
+        let shown = [];
+        try {
+            shown = this.#ctx.settings.get_strv('status-shown');
+        } catch {}
+        for (const [role, {row}] of this.#rows) {
+            const away = shown.length > 0 && !shown.includes(role);
+            const subtitle = away ? `${_('Hidden by its app right now')} · ${role}` : role;
+            row.subtitle = GLib.markup_escape_text(subtitle, -1);
+            if (away)
+                row.add_css_class('dim-label');
+            else
+                row.remove_css_class('dim-label');
+        }
     }
 
     #indexOf(row) {
@@ -113,6 +155,7 @@ class StatusItems {
             for (const {row} of this.#rows.values())
                 this.#list.append(row);
             this.#syncSwitches();
+            this.#syncShown();
         }
         this.#order = order;
         this.#list.invalidate_sort();
@@ -125,7 +168,7 @@ class StatusItems {
 
     #makeRow(role) {
         const row = new Adw.ActionRow({
-            title: GLib.markup_escape_text(roleName(role), -1),
+            title: GLib.markup_escape_text(this.#name(role), -1),
             subtitle: GLib.markup_escape_text(role, -1),
         });
         row._bananaRole = role;

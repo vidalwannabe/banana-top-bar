@@ -68,6 +68,8 @@
     <key name="tray-host-mode" enum="org.gnome.shell.extensions.banana-top-bar.TrayHostMode"><default>'auto'</default><summary>auto: host app status icons only when no other extension does; own: always; off: never</summary></key>
     <key name="status-order" type="as"><default>[]</default><summary>Order the user chose for status items (by role name, left to right); items not listed keep their default place</summary></key>
     <key name="status-known" type="as"><default>[]</default><summary>Status items seen in the bar, in bar order (written by the extension, listed by the preferences)</summary></key>
+    <key name="status-shown" type="as"><default>[]</default><summary>Status items their apps show right now (written by the extension, read by prefs)</summary></key>
+    <key name="status-names" type="a{ss}"><default>{}</default><summary>Program names of status items, by role (written by the extension, read by prefs)</summary></key>
     <key name="status-order-version" type="i"><default>0</default><summary>Internal: 2 once status-order holds only the user's own arrangement</summary></key>
     <key name="status-hidden" type="as"><default>[]</default><summary>Status items hidden by the user, by role name</summary></key>
 
