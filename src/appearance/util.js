@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 
-// Helpers for auto-hide; gi:// imports only, so plain gjs can test them.
+// Helpers for auto-hide and transparency; gi:// imports only, so plain gjs can test them.
 
 // Named one-shot timeouts; re-adding a pending name replaces it.
 export class Timers {
@@ -67,4 +67,23 @@ export function readSetting(settings, key, type, fallback) {
     } catch {
         return fallback;
     }
+}
+
+// Parses '#rgb', '#rrggbb' or 'rgb(r, g, b)'. Returns {r, g, b} or null.
+export function parseColor(text) {
+    if (typeof text !== 'string')
+        return null;
+    const s = text.trim();
+    let m = /^#([0-9a-f]{3})$/i.exec(s);
+    if (m) {
+        const [r, g, b] = [...m[1]].map(c => parseInt(c + c, 16));
+        return {r, g, b};
+    }
+    m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(s);
+    if (m)
+        return {r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16)};
+    m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(s);
+    if (m)
+        return {r: +m[1], g: +m[2], b: +m[3]};
+    return null;
 }

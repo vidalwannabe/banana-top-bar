@@ -219,3 +219,41 @@
     padding: 16px;
     font-style: italic;
 }
+
+/* ---- transparency.css ---- */
+/* The transparency module (src/appearance/transparency.js): no background,
+   and text and icons light or dark for the wallpaper. Pressed and hovered
+   buttons keep the theme's look. */
+#panel.banana-top-bar.banana-transparency-clear {
+  background-color: transparent;
+  /* Some themes (Shell Color Manager) draw the bottom line with a shadow. */
+  box-shadow: none;
+}
+
+#panel.banana-top-bar.banana-transparency-text-light .panel-button,
+#panel.banana-top-bar.banana-transparency-text-light .panel-button StIcon,
+#panel.banana-top-bar.banana-transparency-text-light .panel-button StLabel {
+  color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-text-light .panel-button#panelActivities .workspace-dot {
+  background-color: #ffffff;
+}
+
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button StIcon,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button StLabel {
+  color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button#panelActivities .workspace-dot {
+  background-color: #222226;
+}
+
+/* Recording and screen sharing indicators keep white text on their color. */
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-recording-indicator,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-recording-indicator StIcon,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-recording-indicator StLabel,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-sharing-indicator,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-sharing-indicator StIcon,
+#panel.banana-top-bar.banana-transparency-text-dark .panel-button.screen-sharing-indicator StLabel {
+  color: #fafafb;
+}

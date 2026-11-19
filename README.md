@@ -11,7 +11,7 @@ macOS menu bar: it follows the app in front of you.
 - **Global app menus** for apps that export them (GTK apps with a menu bar, GTK3 apps with `appmenu-gtk3-module`, Qt apps on XWayland, Electron and Chromium, LibreOffice, JetBrains IDEs).
 - **App menu, Window menu and Help menu with search** for every app, including the ones without exported menus.
 - **Keyboard:** `Ctrl+F2` focuses the bar (a shortcut to open the first menu can be set in the preferences), `Shift+Super+/` searches the menus.
-- **Theme colors:** the bar takes its background, text, icons, pressed buttons, height and font from the GNOME theme.
+- **Theme colors:** the bar takes its background, text, icons, pressed buttons, height and font from the GNOME theme. Optionally the bar can be transparent, with light or dark text chosen for the wallpaper.
 - **Auto-hide:** never, in full screen, on the desktop or always, revealed at the top edge.
 - **A bar on every monitor**, dimmed on monitors without the focused window.
 - **Status area:** app status icons, reorder with `Alt`+drag, hide items with `Alt`+right click, separate battery, Wi-Fi, sound and Bluetooth icons, Do Not Disturb, Now Playing, privacy indicators, search button and the clock on the right.
