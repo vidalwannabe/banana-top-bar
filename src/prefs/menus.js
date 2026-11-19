@@ -26,6 +26,8 @@ function appMenusGroup(ctx) {
         _('Find any menu item of the focused app by typing its name in the Help menu')));
     g.add(switchRow(ctx, 'show-desktop-menu', _('Desktop Menu'),
         _('Show menus for the desktop when no window has focus')));
+    g.add(switchRow(ctx, 'menus-switch-on-hover', _('Switch Menus by Pointing'),
+        _('While a menu of the bar is open, point at another one to open it; off, click it')));
     g.add(switchRow(ctx, 'collapse-menus-on-overflow', _('Collapse Menus When Space Runs Out'),
         _('Gather the app menus that do not fit into one menu')));
     g.add(infoRow(_('Where App Menus Come From'),
