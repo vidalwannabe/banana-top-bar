@@ -11,7 +11,6 @@ export function aboutGroups(ctx) {
 
     const info = new Adw.PreferencesGroup({
         title: GLib.markup_escape_text(metadata.name, -1),
-        description: GLib.markup_escape_text(metadata.description ?? '', -1),
     });
     info.add(valueRow(_('Version'), metadata['version-name'] ?? String(metadata.version ?? '')));
     if (metadata.url) {
@@ -20,8 +19,7 @@ export function aboutGroups(ctx) {
         if (metadata.url.startsWith('https://github.com/'))
             info.add(linkRow(_('Report an Issue'), `${metadata.url.replace(/\/$/, '')}/issues`));
     }
-    info.add(linkRow(_('License'), LICENSE_URL,
-        _('GNU General Public License, version 3 or later (GPL-3.0-or-later)')));
+    info.add(linkRow(_('License'), LICENSE_URL, 'GPL-3.0-or-later'));
     return [info];
 }
 
@@ -36,7 +34,8 @@ function valueRow(title, value) {
     return row;
 }
 
-function linkRow(title, uri, subtitle = uri) {
+// The address shows as a tooltip.
+function linkRow(title, uri, subtitle = '') {
     const row = new Adw.ActionRow({
         title,
         subtitle: GLib.markup_escape_text(subtitle, -1),

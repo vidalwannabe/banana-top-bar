@@ -14,33 +14,23 @@ export function menuGroups(ctx) {
 
 function appMenusGroup(ctx) {
     const g = group(ctx, _('App Menus'), '');
-    g.add(switchRow(ctx, 'show-app-name-bold', _('Bold App Name'),
-        _('Show the focused app\'s name in bold, before its menus')));
-    g.add(switchRow(ctx, 'show-window-menu', _('Window Menu'),
-        _('Commands for the focused window, such as Minimize and Close')));
-    g.add(switchRow(ctx, 'show-desktop-menu', _('Desktop Menu'),
-        _('Show menus for the desktop when no window has focus')));
-    g.add(switchRow(ctx, 'show-help-search', _('Menu Search in Help'),
-        _('Find any menu item of the focused app by typing its name in the Help menu')));
-    g.add(switchRow(ctx, 'menus-switch-on-hover', _('Switch Menus by Pointing'),
-        _('While a menu of the bar is open, point at another one to open it; off, click it')));
-    g.add(switchRow(ctx, 'collapse-menus-on-overflow', _('Collapse Menus When Space Runs Out'),
-        _('Gather the app menus that do not fit into one menu')));
-    g.add(infoRow(_('Where App Menus Come From'),
-        _('Apps show their own menus in the bar only when they export them over D-Bus, ' +
-          'as GTK apps with application menus and KDE apps do. ' +
-          'For other GTK3 apps, install appmenu-gtk3-module, then log out and back in. ' +
-          'Apps without exported menus still get the app, Window and Help menus.')));
+    g.add(switchRow(ctx, 'show-app-name-bold', _('Bold App Name')));
+    g.add(switchRow(ctx, 'show-window-menu', _('Window Menu')));
+    g.add(switchRow(ctx, 'show-desktop-menu', _('Desktop Menu')));
+    g.add(switchRow(ctx, 'show-help-search', _('Search in Help Menu')));
+    g.add(switchRow(ctx, 'menus-switch-on-hover', _('Open Menus on Hover')));
+    g.add(switchRow(ctx, 'collapse-menus-on-overflow', _('Collapse Overflowing Menus')));
+    g.add(infoRow(_('Missing App Menus?'),
+        _('For GTK 3 apps, install appmenu-gtk3-module and log in again')));
     return g;
 }
 
 function shortcutsGroup(ctx) {
-    const g = group(ctx, _('Keyboard Shortcuts'),
-        _('Select a shortcut to change it.'));
+    const g = group(ctx, _('Keyboard Shortcuts'));
     const rows = [
-        ['menubar-shortcut', _('Open the First App Menu')],
-        ['focus-menubar-shortcut', _('Move Keyboard Focus to the Bar')],
-        ['search-menus-shortcut', _('Search the Menus')],
+        ['menubar-shortcut', _('Open App Menu')],
+        ['focus-menubar-shortcut', _('Focus the Bar')],
+        ['search-menus-shortcut', _('Search Menus')],
         ['force-quit-shortcut', _('Force Quit')],
     ];
     for (const [key, title] of rows)
@@ -54,7 +44,6 @@ function systemMenuGroup(ctx) {
     // The switch turns the items on; expanding the row shows how many.
     const recent = new Adw.ExpanderRow({
         title: _('Recent Items'),
-        subtitle: _('Show recently used files and apps in the system menu'),
         show_enable_switch: true,
     });
     ctx.settings.bind('show-recent-items', recent, 'enable-expansion', Gio.SettingsBindFlags.DEFAULT);
@@ -94,7 +83,7 @@ function chooseIcon(ctx, row) {
     filters.append(filter);
 
     const dialog = new Gtk.FileDialog({
-        title: _('Choose the System Menu Icon'),
+        title: _('Choose Icon'),
         filters,
         default_filter: filter,
         modal: true,

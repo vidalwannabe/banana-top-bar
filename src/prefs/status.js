@@ -21,11 +21,9 @@ export function statusGroups(ctx) {
 function statusAreaGroup(ctx) {
     const g = group(ctx, _('Status Area'));
     g.add(switchRow(ctx, SPLIT, _('Separate Buttons'),
-        _('Show each Quick Settings icon, such as Wi-Fi, sound and battery, as its own button. ' +
-          'Off keeps them together in one button, as in GNOME.')));
+        _('One button per Quick Settings icon')));
     g.add(enumRow(ctx, 'tray-host-mode', _('App Status Icons'),
-        _('Automatic shows the icons only when no other extension, such as AppIndicator, already does. ' +
-          'Always shows them even then; Never leaves them to other extensions.'), [
+        _('Automatic: only if no other extension shows them'), [
             ['auto', _('Automatic')],
             ['own', _('Always')],
             ['off', _('Never')],
@@ -36,7 +34,7 @@ function statusAreaGroup(ctx) {
 /** A readable name for a role in Main.panel.statusArea. */
 function roleName(role) {
     const known = {
-        quickSettings: _('System Menu (Quick Settings)'),
+        quickSettings: _('Quick Settings'),
         dateMenu: _('Clock'),
         keyboard: _('Keyboard Layout'),
         a11y: _('Accessibility'),
@@ -83,8 +81,7 @@ class StatusItems {
         ctx.sensitiveWhen(reset, ['status-order', 'status-hidden'],
             () => ctx.isChanged('status-hidden') || ctx.isChanged('status-order'));
         this.group = group(ctx, _('Status Items'),
-            _('Items from left to right in the bar. Turn an item off to hide it. ' +
-              'You can also hold Alt and drag items in the bar to reorder them, or Alt + right click one to hide it.'));
+            _('In the bar: Alt + drag to move, Alt + right click to hide'));
         this.group.header_suffix = reset;
         // Our own list, sorted in place: moving a row never destroys the focused
         // button, so the page doesn't scroll away and back.
@@ -133,6 +130,7 @@ class StatusItems {
     #syncNames() {
         for (const [role, {row}] of this.#rows)
             row.title = GLib.markup_escape_text(this.#name(role), -1);
+        this.#syncShown();
     }
 
     // Items their own app hides right now: say so, since moving them changes nothing.
@@ -141,15 +139,20 @@ class StatusItems {
         try {
             shown = this.#ctx.settings.get_strv('status-shown');
         } catch {}
+        // The internal name shows only to tell apart items with the same name.
+        const names = [...this.#rows.keys()].map(r => this.#name(r));
+        const shared = new Set(names.filter((n, i) => names.indexOf(n) !== i));
         for (const [role, {row}] of this.#rows) {
             const locked = this.#locked(role);
             const away = locked || (shown.length > 0 && !shown.includes(role));
-            let subtitle = role;
+            const parts = [];
             if (locked)
-                subtitle = `${_('Only with Separate Buttons on')} · ${role}`;
+                parts.push(_('Needs Separate Buttons'));
             else if (away)
-                subtitle = `${_('Hidden by its app right now')} · ${role}`;
-            row.subtitle = GLib.markup_escape_text(subtitle, -1);
+                parts.push(_('Hidden by its app'));
+            if (shared.has(this.#name(role)))
+                parts.push(role);
+            row.subtitle = GLib.markup_escape_text(parts.join(' · '), -1);
             if (away)
                 row.add_css_class('dim-label');
             else
@@ -172,7 +175,6 @@ class StatusItems {
             if (!order.length) {
                 this.#list.append(new Adw.ActionRow({
                     title: _('No Items Yet'),
-                    subtitle: _('Items appear here after the extension places them in the bar.'),
                 }));
             }
             for (const role of order)
@@ -197,7 +199,6 @@ class StatusItems {
     #makeRow(role) {
         const row = new Adw.ActionRow({
             title: GLib.markup_escape_text(this.#name(role), -1),
-            subtitle: GLib.markup_escape_text(role, -1),
         });
         row._bananaRole = role;
         const up = iconButton('go-up-symbolic', _('Move left'), () => this.#move(role, -1));
@@ -273,10 +274,8 @@ function clockGroup(ctx) {
     const {settings} = ctx;
     const key = 'clock-format';
     const g = group(ctx, _('Clock'),
-        _('In the format, %H:%M is 24-hour time, %I:%M %p is 12-hour time, ' +
-          '%a is the short weekday, %-d the day and %b the short month.'));
-    g.add(switchRow(ctx, 'clock-on-right', _('Clock on the Right'),
-        _('Move the clock from the middle to the right end of the bar')));
+        _('%H:%M 24-hour · %I:%M %p 12-hour · %a weekday · %-d day · %b month'));
+    g.add(switchRow(ctx, 'clock-on-right', _('Clock on the Right')));
 
     const entry = new Adw.EntryRow({title: _('Format')});
     entry.add_suffix(resetButton(ctx, key, _('Reset to default')));
