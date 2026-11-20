@@ -105,8 +105,8 @@ export async function probeMenuInScope(scope, cancellable, pidCache = new Map(),
 }
 
 // The menu of `window` among the app's `windows` (sorted by creation): the
-// n-th window gets the n-th path. A lone path belongs to the oldest window
-// (Qt apps with one menu bar and other windows). Otherwise null while the
+// n-th window gets the n-th path. A lone Qt path (/MenuBar/<n>) belongs to the
+// oldest window (one menu bar, other windows). Otherwise null while the
 // counts differ (a new window's path not there yet, a closed one's still
 // there): no menu beats another window's menu.
 export function pathForWindow(found, windows, window) {
@@ -114,7 +114,7 @@ export function pathForWindow(found, windows, window) {
     const i = windows.indexOf(window);
     if (paths.length === windows.length && i >= 0)
         return paths[i];
-    if (paths.length === 1 && (i === 0 || !windows.length))
+    if (paths.length === 1 && paths[0].startsWith('/MenuBar/') && (i === 0 || !windows.length))
         return paths[0];
     return null;
 }

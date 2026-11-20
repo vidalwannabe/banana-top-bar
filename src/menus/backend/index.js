@@ -29,6 +29,7 @@ const MAX_TRANSIENT_DEPTH = 4;
 // A second look for an unregistered menu, for apps that publish it late.
 const PROBE_RETRY_MS = 3000;
 const LATE_RETRY_MS = 400;
+const PIP_TITLES = /^(Picture-in-Picture|Imagem em imagem|Bild-im-Bild|Incrustación de vídeo)$/i;
 const LATE_TRIES = 8;
 const MAX_LIVE_SOURCES = 4;
 // How long a process without an accessible menu bar is left alone.
@@ -262,15 +263,18 @@ export class MenuBackend extends Signals.EventEmitter {
             const pids = [...new Set([pid, window.get_pid()].filter(isApp))];
             if (!pids.length)
                 return null;
+            // Flatpak apps reach the bus through a helper in their scope; other
+            // scopes hold whatever a launcher started (kitty running kate).
             const scope = await readCgroup(window.get_pid());
-            return bus.findApp(pids, /\/app-[^/]+\.scope$/.test(scope ?? '') ? scope : null, readCgroup);
+            return bus.findApp(pids, /\/app-flatpak-[^/]+\.scope$/.test(scope ?? '') ? scope : null, readCgroup);
         };
         const findWindow = async pid => {
             const root = await app(pid);
             // Its only frame stands for the window only if the app has one window.
             const alone = global.display.list_all_windows()
                 .filter(w => w.get_pid() === window.get_pid() && !w.get_transient_for()).length === 1;
-            return root ? bus.findWindow(root, window.get_title(), alone) : null;
+            // A root found by scope must name the window.
+            return root ? bus.findWindow(root, window.get_title(), alone && !root.byScope) : null;
         };
         return {
             available: async pid => (await app(pid) ? gtkVersion(pid) || gtkVersion(window.get_pid()) : 0),
@@ -359,8 +363,17 @@ export class MenuBackend extends Signals.EventEmitter {
             if (!this._enabled || this._probes.get(cgroup) !== probe)
                 return;
             const before = JSON.stringify(probe.result);
-            // Nothing found drops an old result too (the app restarted in its scope).
-            if (found || probe.result)
+            // Nothing found drops an old result too (the app restarted in its
+            // scope); the next look starts over.
+            if (!found && probe.result) {
+                this._probes.delete(cgroup);
+                for (const w of this._menuWindows(probe.pid)) {
+                    this._forget(w, false);
+                    this.emit('menu-changed', w);
+                }
+                return;
+            }
+            if (found)
                 probe.result = found;
             if (JSON.stringify(found) !== before) {
                 for (const w of this._menuWindows(probe.pid)) {
@@ -390,12 +403,13 @@ export class MenuBackend extends Signals.EventEmitter {
     }
 
     // The process's windows that may have a menu bar, oldest first (all of them,
-    // focused or not; no dialogs, no always-on-top Picture-in-Picture).
+    // focused or not; no dialogs, no Firefox Picture-in-Picture: on Wayland it
+    // is a plain window, known by its title).
     _menuWindows(pid) {
         return global.display.list_all_windows()
             .filter(w => w.get_pid() === pid && pid > 0 && !w.get_transient_for() &&
                 w.get_window_type() === Meta.WindowType.NORMAL && !w.skip_taskbar &&
-                !w.is_above() && !w.gtk_unique_bus_name)
+                !PIP_TITLES.test(w.get_title() ?? '') && !w.gtk_unique_bus_name)
             .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
     }
 

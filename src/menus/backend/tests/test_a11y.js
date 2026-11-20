@@ -81,9 +81,11 @@ export const tests = {
         const two = {service: ':1.5', paths: ['/m/0', '/m/1']};
         assertEqual([pathForWindow(two, ['a', 'b'], 'a'), pathForWindow(two, ['a', 'b'], 'b')], ['/m/0', '/m/1']);
         assertEqual([pathForWindow(two, ['a', 'b', 'c'], 'c'), pathForWindow(two, ['b'], 'b')], [null, null]);
-        const one = {service: ':1.5', paths: ['/m/3']};
-        assertEqual([pathForWindow(one, ['a', 'b'], 'a'), pathForWindow(one, ['a', 'b'], 'b'), pathForWindow(one, [], 'x')],
-            ['/m/3', null, '/m/3']);
+        // A lone Qt menu bar goes to the oldest window; a lone Firefox path only when counts agree.
+        const qt = {service: ':1.5', paths: ['/MenuBar/3']};
+        assertEqual([pathForWindow(qt, ['a', 'b'], 'a'), pathForWindow(qt, ['a', 'b'], 'b'), pathForWindow(qt, [], 'x')],
+            ['/MenuBar/3', null, '/MenuBar/3']);
+        assertEqual(pathForWindow({paths: ['/com/canonical/menu/0']}, ['a', 'b'], 'a'), null);
     },
 
     labels() {
