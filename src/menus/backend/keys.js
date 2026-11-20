@@ -13,7 +13,36 @@ const DELAY_MS = 120;
 // A new virtual keyboard drops events sent right after it appears.
 const FIRST_DELAY_MS = 400;
 
+// Longest wait for the menu's grab to end and the window to take the keyboard.
+const FOCUS_TIMEOUT_MS = 600;
+// Lets the app handle the keyboard enter (and refocus its field) first.
+const FOCUS_SETTLE_MS = 120;
+
 let device = null;
+
+function sleep(ms) {
+    return new Promise(resolve => GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
+        resolve();
+        return GLib.SOURCE_REMOVE;
+    }));
+}
+
+// Resolves once the menu's grab ended (or after a timeout) and `window` has the
+// keyboard again, focusing it if the menu left the focus elsewhere.
+export async function waitForWindowFocus(window) {
+    const end = GLib.get_monotonic_time() + FOCUS_TIMEOUT_MS * 1000;
+    while (global.stage.get_grab_actor() && GLib.get_monotonic_time() < end)
+        await sleep(20);
+    try {
+        // A bar button left with the key focus keeps the keyboard in the Shell.
+        if (!global.stage.get_grab_actor() && global.stage.key_focus)
+            global.stage.set_key_focus(null);
+        if (window && global.display.focus_window !== window &&
+            window.get_workspace?.() === global.workspace_manager.get_active_workspace())
+            window.activate(global.get_current_time());
+    } catch {}
+    await sleep(FOCUS_SETTLE_MS);
+}
 
 export function sendAccel(accel) {
     let rest = accel;

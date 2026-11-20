@@ -16,7 +16,9 @@ const log = makeLogger('menu-backend');
 
 // Reads a com.canonical.dbusmenu menu (Qt, Electron, LibreOffice, indicators);
 // window-agnostic, also used for tray menus. params.connection defaults to the
-// session bus; bad names leave it empty. Items are rebuilt on each 'changed', so
+// session bus; params.beforeClick() (async) runs before each click is sent (the
+// backend waits there for the window to get the keyboard back, so Copy and
+// Paste act on its focused field); bad names leave it empty. Items are rebuilt on each 'changed', so
 // keep ids, not objects; aboutToShow() fills item.children in place.
 export class DBusMenuSource extends MenuSource {
     constructor(busName, objectPath, params = {}) {
@@ -24,6 +26,7 @@ export class DBusMenuSource extends MenuSource {
         this._connection = params.connection ?? Gio.DBus.session;
         this._busName = busName;
         this._path = objectPath;
+        this._beforeClick = params.beforeClick ?? null;
         this._cancellable = new Gio.Cancellable();
         this._destroyed = false;
         // DBusMenu id -> {props: {name: GLib.Variant}, children: [ids]}
@@ -73,6 +76,7 @@ export class DBusMenuSource extends MenuSource {
     // the 'closed' of its menu).
     activate(item) {
         this._queueEvent(async () => {
+            await this._beforeClick?.().catch?.(() => {});
             if (this._resolveId(item, false) === null || this._layoutBehind())
                 await this._fetchLayout(0).catch(e => this._logCallError('GetLayout', e));
             return this._resolveId(item);
