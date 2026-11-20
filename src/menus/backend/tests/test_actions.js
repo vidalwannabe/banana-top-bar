@@ -1,7 +1,7 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import {ActionsMenuSource} from '../actions.js';
-import {parseMenus, pickPrimaryMenu, embedded, menuLabels, parseShortcuts, isAccel, parseWidgetMenus, findBytes} from '../uifile.js';
+import {parseMenus, pickPrimaryMenu, embedded, menuLabels, parseShortcuts, isAccel, parseWidgetMenus, findBytes, parseAccelCalls} from '../uifile.js';
 import {assertEqual, labels, newSessionConnection, until} from './helpers.js';
 
 const UI = `<interface domain="demo"><menu id="tab_menu"><section><item>
@@ -81,6 +81,27 @@ export const tests = {
         items.forEach(i => source.activate(i));
         assertEqual(sent, ['<ctrl><shift>t', '<ctrl><shift>o', '<Ctrl>F8']);
         source.destroy();
+    },
+
+    accelsInCode() {
+        // GJS / Python set_accels_for_action calls and lists of pairs; other files are ignored.
+        const js = `this.set_accels_for_action('win.find', ['<Primary>f']);
+this.set_accels_for_action("window.close", ["<Control>w", "<Control>q"]);
+for (const [a, k] of [['app.new', ['<Ctrl>n']], ['win.bad', ['default']]]) app.set_accels_for_action(a, k);`;
+        const py = `ACCELS = (("win.open", ("<Primary>o",)), ("app.quit", ["<Primary>q"]))
+self.set_accels_for_action(*pair)`;
+        assertEqual(parseAccelCalls(js).actions,
+            {'win.find': '<Primary>f', 'window.close': '<Control>w', 'app.new': '<Ctrl>n'});
+        assertEqual(parseAccelCalls(py).actions, {'win.open': '<Primary>o', 'app.quit': '<Primary>q'});
+        assertEqual(parseAccelCalls(`x = ('win.open', ['<Primary>o'])`).actions, {});
+        const builder = `self.create_action("preferences", self.on_prefs, ["<Ctrl>comma"])
+self.create_action("about", self.on_about)
+    def create_action(self, name, callback, shortcuts=None):
+            app.set_accels_for_action(f"win.{name}", shortcuts)`;
+        assertEqual(parseAccelCalls(builder).actions, {'win.preferences': '<Ctrl>comma'});
+        assertEqual(parseShortcuts(`<object class="AdwShortcutsItem"><property name="title">Find</property>
+<property name="accelerator">&lt;ctrl&gt;f</property><property name="action-name">win.find</property></object>`).actions,
+        {'win.find': '<ctrl>f'});
     },
 
     widgetMenus() {
