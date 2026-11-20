@@ -64,7 +64,8 @@ function processName(pid) {
     }
 }
 
-const isApp = pid => pid > 0 && pid !== SHELL_PID && !HELPERS.has(processName(pid));
+// Not the Shell (Nautilus windows report its pid) nor a sandbox helper.
+export const isApp = pid => pid > 0 && pid !== SHELL_PID && !HELPERS.has(processName(pid));
 
 const gtkPids = new Map(); // pid -> 3, 4 or 0
 

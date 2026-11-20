@@ -31,6 +31,10 @@ const STOCK_NAMES = {
     screenSharing: () => _('Screen Sharing'),
 };
 
+// Tray items without an SNI Id are named after their unique bus name (host.js),
+// new each session: they never go into the saved settings.
+const lasting = role => !/^banana-tray-1-\d+(-\d+)?$/.test(role);
+
 function anchorIn(list) {
     return ANCHORS.find(r => list.includes(r)) ?? null;
 }
@@ -207,10 +211,10 @@ export class StatusOrder {
         const firstRun = known.length === 0;
         // Items that show up later go just right of Now Playing, until the user moves them.
         const newcomers = firstRun || !anchorIn(known) ? []
-            : items.map(i => i.role).filter(r => !known.includes(r) && !ANCHORS.includes(r));
+            : items.map(i => i.role).filter(r => lasting(r) && !known.includes(r) && !ANCHORS.includes(r));
         let changed = newcomers.length > 0;
         items.forEach((item, i) => {
-            if (known.includes(item.role) || newcomers.includes(item.role))
+            if (known.includes(item.role) || newcomers.includes(item.role) || !lasting(item.role))
                 return;
             changed = true;
             const next = items.slice(i + 1).find(n => known.includes(n.role));
@@ -294,7 +298,7 @@ export class StatusOrder {
             return;
         const old = this._settings.get_value(NAMES_KEY).deepUnpack();
         const names = {...old};
-        for (const {role} of items) {
+        for (const {role} of items.filter(i => lasting(i.role))) {
             const name = displayName(role, Main.panel.statusArea[role], STOCK_NAMES);
             if (name)
                 names[role] = name;
@@ -513,7 +517,7 @@ export class StatusOrder {
 
     // Saves the box's arrangement to status-order; roles not in the box keep their place.
     _saveCurrentOrder() {
-        const current = this._items().map(i => i.role);
+        const current = this._items().map(i => i.role).filter(lasting);
         const present = new Set(current);
         const saved = this._settings.get_strv(ORDER_KEY);
         const order = [...saved, ...current.filter(r => !saved.includes(r))];

@@ -21,7 +21,7 @@ src/appearance/windowColor.js  optional bar color from a maximized window's head
 src/displays/             a bar on every monitor, dimming (owner: displays)
 src/system-menu/          banana menu in place of Activities (owner: system-menu)
 src/menus/model.js        MenuItem / MenuSource contract (owner: core)
-src/menus/backend/        registrar, DBusMenu and GMenuModel readers (owner: menu-backend)
+src/menus/backend/        registrar, probe, DBusMenu, GMenuModel and GtkBuilder readers, AT-SPI (owner: menu-backend)
 src/menus/ui/             app name, app menus, app/window/help menus, keyboard (owner: menu-ui)
 src/status/tray/          app status icons (StatusNotifierItem), order and hiding (owner: status-tray)
 src/status/widgets/       clock, search, split indicators, DND, now playing, privacy, user switcher, control center style (owner: status-widgets)
@@ -112,8 +112,34 @@ Where menus come from:
 2. `com.canonical.AppMenu.Registrar` served by the backend on the session bus
    (only when the name is free) → windows registered by X11 window id
    (`metaWindow.get_description()` gives `0x…` on XWayland) → `com.canonical.dbusmenu`.
-3. KDE style: `_KDE_NET_WM_APPMENU_SERVICE_NAME` / `_OBJECT_PATH` X properties are not
-   readable from Mutter JS; skip.
+3. A DBusMenu an app publishes but never registers (`probe.js`; Flatpak PCSX2,
+   Firefox on Wayland): read-only, time-limited calls to the bus names of the
+   processes in the window's systemd app scope, at `/MenuBar/<n>` and
+   `/com/canonical/menu/<n>`. Firefox has one path per window, numbered in
+   creation order: the scope's normal windows (by stable sequence) pair with the
+   paths (by number), probed again when the window count changes.
+   DBusMenu clicks wait until the bar's grab ends and the window has the
+   keyboard again (`keys.js` `waitForWindowFocus`), so Copy and Paste act on the
+   focused field.
+4. GTK apps with only a hamburger menu (`actions.js`): the menu is read from
+   the app's GtkBuilder files (`uifile.js`: GResources in the ELF, `.rodata` of
+   Rust apps, `.gresource` files, `.ui`/`.glade` on disk, Flatpak's `/app`) and
+   shown as the Options menu; GTK 3 GtkMenuBar trees become the window's menus.
+   Each item runs, in this order, through the exported `org.gtk.Actions`
+   action; the app's shortcut (item accel, `.ui` shortcuts, GSettings keys,
+   `set_accels_for_action` calls in Python and GJS code, standard GNOME
+   shortcuts), pressed by `keys.js`; or AT-SPI (`a11y.js`, async D-Bus only):
+   GTK 4 lists a widget's enabled actions (`win.about`) as AT-SPI actions,
+   GTK 3 menu bars are in the tree with their labels. AT-SPI items show only
+   for apps on the accessibility bus, and nothing is clicked when more than
+   one item matches.
+
+Limits: KDE's `_KDE_NET_WM_APPMENU_*` X properties are not readable from
+Mutter JS. Firefox, Qt and Chromium join the accessibility bus only when
+`org.a11y.Status` `IsEnabled` is on, and their in-window menus are in the tree
+only while open, so they are not read. Compiled apps' `set_accels_for_action`
+accels are not shown (GTK exports them nowhere). Disabled GTK 4 actions are not
+listed over AT-SPI: their items do nothing.
 
 Apps with no exported menu still get the generic app menu, the Window menu and
 the Help menu from the UI.

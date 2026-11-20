@@ -411,12 +411,17 @@ export function embedded(data) {
     for (let at = findBytes(data, GVDB_MAGIC); at >= 0 && bundles < MAX_BUNDLES;
         at = findBytes(data, GVDB_MAGIC, at + 1), bundles++)
         found.push({resource: data.subarray(at)});
+    // The next <menu> is searched once per hit, not per template: one pass in all.
+    let menu = -2;
     for (let at = findBytes(data, OPEN_TAG); at >= 0 && found.length < MAX_EMBEDDED;) {
         const end = findBytes(data, CLOSE_TAG, at);
         if (end < 0)
             break;
-        const menu = findBytes(data, MENU_TAG, at);
-        if (end - at <= MAX_UI_BYTES && menu >= 0 && menu < end)
+        if (menu < at)
+            menu = findBytes(data, MENU_TAG, at);
+        if (menu < 0)
+            break;
+        if (end - at <= MAX_UI_BYTES && menu < end)
             found.push({xml: decoder.decode(data.subarray(at, end + CLOSE_TAG.length))});
         at = findBytes(data, OPEN_TAG, end);
     }
@@ -503,7 +508,7 @@ function lookupText(resource, path) {
 export async function readUiFiles(file, cancellable = null) {
     // Plain builder files and scripts (Python apps load them from their data dir).
     if (/\.(ui|glade|py|js)$/.test(file)) {
-        const xml = readText(file);
+        const xml = fileSize(file) <= MAX_UI_BYTES ? readText(file) : null;
         return xml && xml.length <= MAX_UI_BYTES ? [{path: file, xml}] : [];
     }
     const found = await loadResources(file, cancellable);
@@ -511,6 +516,14 @@ export async function readUiFiles(file, cancellable = null) {
         : uiPaths(f.resource).map(path => ({r: f.resource, path})))
         .slice(0, MAX_UI_FILES)
         .map(({r, path, xml}) => ({path, xml: xml ?? lookupText(r, path)}));
+}
+
+function fileSize(path) {
+    try {
+        return Gio.File.new_for_path(path).query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null).get_size();
+    } catch {
+        return Infinity;
+    }
 }
 
 function readText(path) {

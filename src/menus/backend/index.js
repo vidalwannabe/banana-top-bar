@@ -5,7 +5,7 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
-import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion} from './actions.js';
+import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion, isApp} from './actions.js';
 import {sendAccel, dropKeyboard, waitForWindowFocus} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope, pathForWindow} from './probe.js';
@@ -27,6 +27,8 @@ const GTK_PROPS = [
 const MAX_TRANSIENT_DEPTH = 4;
 // A second look for an unregistered menu, for apps that publish it late.
 const PROBE_RETRY_MS = 3000;
+const LATE_RETRY_MS = 400;
+const LATE_TRIES = 8;
 const MAX_LIVE_SOURCES = 4;
 
 const log = makeLogger('menu-backend');
@@ -211,7 +213,9 @@ export class MenuBackend extends Signals.EventEmitter {
     _a11yFor(window) {
         const bus = this._a11y;
         const app = async pid => {
-            const pids = [...new Set([pid, window.get_pid()].filter(p => p > 0))];
+            const pids = [...new Set([pid, window.get_pid()].filter(isApp))];
+            if (!pids.length)
+                return null;
             const scope = await readCgroup(window.get_pid());
             return bus.findApp(pids, /\/app-[^/]+\.scope$/.test(scope ?? '') ? scope : null, readCgroup);
         };
@@ -219,7 +223,10 @@ export class MenuBackend extends Signals.EventEmitter {
             available: async pid => (await app(pid) ? gtkVersion(pid) || gtkVersion(window.get_pid()) : 0),
             run: async (pid, target) => {
                 const root = await app(pid);
-                const win = root && await bus.findWindow(root, window.get_title());
+                // Its only frame stands for the window only if the app has one window.
+                const alone = global.display.list_all_windows()
+                    .filter(w => w.get_pid() === window.get_pid() && !w.get_transient_for()).length === 1;
+                const win = root && await bus.findWindow(root, window.get_title(), alone);
                 if (!win)
                     return false;
                 if (target.kind === 'menubar')
@@ -273,8 +280,10 @@ export class MenuBackend extends Signals.EventEmitter {
         // GtkApplication windows export menus through GTK; nothing to find.
         if (!cgroup || window.gtk_unique_bus_name)
             return null;
-        const windows = this._scopeWindows(cgroup);
+        const windows = this._menuWindows(window.get_pid());
         const state = this._probes.get(cgroup);
+        if (state)
+            state.pid = window.get_pid();
         if (state?.result) {
             if (state.result.paths?.length !== windows.length && state.count !== windows.length)
                 this._runProbe(cgroup, state, windows.length);
@@ -283,7 +292,7 @@ export class MenuBackend extends Signals.EventEmitter {
         }
         if (state)
             return null;
-        const probe = {result: null, tries: 0, count: windows.length, running: false};
+        const probe = {result: null, tries: 0, count: windows.length, running: false, pid: window.get_pid()};
         this._probes.set(cgroup, probe);
         this._runProbe(cgroup, probe, windows.length);
         return null;
@@ -300,23 +309,27 @@ export class MenuBackend extends Signals.EventEmitter {
             if (!this._enabled || this._probes.get(cgroup) !== probe)
                 return;
             const before = JSON.stringify(probe.result);
-            if (found)
+            // Nothing found drops an old result too (the app restarted in its scope).
+            if (found || probe.result)
                 probe.result = found;
-            if (found && JSON.stringify(found) !== before) {
-                for (const w of this._scopeWindows(cgroup)) {
+            if (JSON.stringify(found) !== before) {
+                for (const w of this._menuWindows(probe.pid)) {
                     this._forget(w, false);
                     this.emit('menu-changed', w);
                 }
             }
-            // A new window's menu may appear a moment after the window: one more look.
-            const late = found && found.paths.length !== this._scopeWindows(cgroup).length &&
-                probe.lateFor !== count;
-            if (late)
+            // Paths lag behind windows (a new window exports its menu a moment
+            // later, a closed one drops it a moment later): a few quick looks.
+            if (probe.lateFor !== count) {
                 probe.lateFor = count;
+                probe.lateTries = 0;
+            }
+            const late = found && found.paths.length !== this._menuWindows(probe.pid).length &&
+                probe.lateTries++ < LATE_TRIES;
             if (late || (!found && !probe.result && probe.tries < 2)) {
-                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROBE_RETRY_MS, () => {
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, late ? LATE_RETRY_MS : PROBE_RETRY_MS, () => {
                     this._probeTimers.delete(id);
-                    this._runProbe(cgroup, probe, this._scopeWindows(cgroup).length);
+                    this._runProbe(cgroup, probe, this._menuWindows(probe.pid).length);
                     return GLib.SOURCE_REMOVE;
                 });
                 this._probeTimers.add(id);
@@ -326,11 +339,13 @@ export class MenuBackend extends Signals.EventEmitter {
         });
     }
 
-    // The scope's normal top-level windows, oldest first.
-    _scopeWindows(cgroup) {
+    // The process's windows that may have a menu bar, oldest first (all of them,
+    // focused or not; no dialogs, no always-on-top Picture-in-Picture).
+    _menuWindows(pid) {
         return global.display.list_all_windows()
-            .filter(w => this._cgroups.get(w) === cgroup && !w.get_transient_for() &&
-                w.get_window_type() === Meta.WindowType.NORMAL && !w.skip_taskbar)
+            .filter(w => w.get_pid() === pid && pid > 0 && !w.get_transient_for() &&
+                w.get_window_type() === Meta.WindowType.NORMAL && !w.skip_taskbar &&
+                !w.is_above() && !w.gtk_unique_bus_name)
             .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
     }
 
@@ -346,7 +361,7 @@ export class MenuBackend extends Signals.EventEmitter {
             const cgroup = this._cgroups.get(window);
             const probe = cgroup && this._probes.get(cgroup);
             if (probe?.result)
-                this._runProbe(cgroup, probe, this._scopeWindows(cgroup).filter(w => w !== window).length);
+                this._runProbe(cgroup, probe, this._menuWindows(probe.pid).filter(w => w !== window).length);
         }));
     }
 

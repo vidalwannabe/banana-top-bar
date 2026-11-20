@@ -8,7 +8,8 @@ macOS menu bar: it follows the app in front of you.
 ## Features
 
 - **System menu** in place of Activities: About this computer, Settings, Recent Items, Force Quit, Suspend, Restart, Shut Down, Lock and Log Out.
-- **Global app menus** for apps that export them (GTK apps with a menu bar, GTK3 apps with `appmenu-gtk3-module`, Qt apps on XWayland, Electron and Chromium, LibreOffice, JetBrains IDEs).
+- **Global app menus** for apps that export them (GTK apps with a menu bar, GTK3 apps with `appmenu-gtk3-module`, Qt and KDE apps, Electron and Chromium on XWayland, LibreOffice, JetBrains IDEs, Firefox with its global menu turned on, Flatpak apps that publish a menu without registering it).
+- **Options menu** with the hamburger menu of GTK apps (GTK 3 and 4, Flatpak included), read from the app's own files. Items run through the app's D-Bus actions, else its keyboard shortcut, else its accessibility interface (AT-SPI). GTK 3 menu bars drawn inside the window (virt-manager) show as the app's menus.
 - **App menu, Window menu and Help menu with search** for every app, including the ones without exported menus.
 - **Keyboard:** `Ctrl+F2` focuses the bar (a shortcut to open the first menu can be set in the preferences), `Shift+Super+/` searches the menus.
 - **Theme colors:** the bar takes its background, text, icons, pressed buttons, height and font from the GNOME theme. Optionally the bar can be transparent, with light or dark text chosen for the wallpaper. It can also take the color of a maximized window's header bar.
@@ -18,7 +19,8 @@ macOS menu bar: it follows the app in front of you.
 
 ## What it does not do
 
-- No menus for apps that export none (libadwaita apps, Firefox). They still get the app, Window and Help menus.
+- No menus inside the window of non-GTK apps that export none: the Firefox ☰ menu, Electron and Chromium in-window menus, Qt apps without a global menu. Those toolkits join the accessibility bus only when accessibility is turned on for the whole session, and their menus exist only while open. They still get the app, Window and Help menus.
+- Shortcuts that compiled GTK apps (C, Vala, Rust) set in code are not shown next to their items; GTK does not publish them.
 - No Services menu, Siri, Option-key alternate items or notch handling.
 
 ## Install from source
@@ -44,6 +46,8 @@ GTK3 apps export their menus with the `appmenu-gtk3-module` package:
 ```bash
 sudo apt install appmenu-gtk3-module
 ```
+
+Firefox shows its menus in the bar when you set `widget.gtk.global-menu.enabled` and `widget.gtk.global-menu.wayland.enabled` to `true` in `about:config` and restart it. Each window keeps its own menus. To hide the menu bar inside the window, add `#toolbar-menubar { visibility: collapse !important; }` to your profile's `chrome/userChrome.css` (with `toolkit.legacyUserProfileCustomizations.stylesheets` set to `true`).
 
 ## Development
 

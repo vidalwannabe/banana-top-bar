@@ -181,7 +181,10 @@ export class A11yBus {
             '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID',
             new GLib.Variant('(s)', [app.name]), '(u)', this._cancellable)
             .then(([pid]) => pid, () => 0)));
-        let found = apps.find((a, i) => pids.includes(owners[i])) ?? null;
+        // In the order of `pids` (the app's own pid first).
+        let found = null;
+        for (const pid of pids)
+            found ??= apps.find((a, i) => owners[i] === pid) ?? null;
         if (!found && scope && readScope) {
             for (const [i, app] of apps.entries()) {
                 if (owners[i] > 0 && await readScope(owners[i]) === scope) {
@@ -198,8 +201,9 @@ export class A11yBus {
         return found;
     }
 
-    // The app's window named `title`, else its active one, else its only one.
-    async findWindow(app, title) {
+    // The app's window named `title`, else its active one, else (when `alone`:
+    // the app has one window) its only one.
+    async findWindow(app, title, alone = false) {
         let tops = [];
         try {
             tops = (await this.children(app)).slice(0, 64);
@@ -211,7 +215,9 @@ export class A11yBus {
         if (named.length === 1)
             return named[0].node;
         const active = infos.filter(i => hasState(i.states, State.ACTIVE));
-        return active.length === 1 ? active[0].node : infos.length === 1 ? infos[0].node : null;
+        if (active.length === 1)
+            return active[0].node;
+        return alone && infos.length === 1 ? infos[0].node : null;
     }
 
     // Runs GTK action `action` ('win.about') through the first widget in the

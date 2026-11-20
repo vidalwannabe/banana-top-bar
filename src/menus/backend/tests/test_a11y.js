@@ -1,6 +1,7 @@
 import {ActionsMenuSource} from '../actions.js';
 import {pickByLabel, sameLabel, hasState, State} from '../a11y.js';
 import {parseMenus, parseWidgetMenus} from '../uifile.js';
+import {pathForWindow} from '../probe.js';
 import {assertEqual, labels, sleep, until} from './helpers.js';
 
 // A fake AT-SPI runner: says the app runs GTK `gtk`, records the clicks.
@@ -13,6 +14,16 @@ function fakeA11y(gtk) {
 }
 
 export const tests = {
+    probePairing() {
+        // Firefox: one path per window in creation order; never another window's path.
+        const two = {service: ':1.5', paths: ['/m/0', '/m/1']};
+        assertEqual([pathForWindow(two, ['a', 'b'], 'a'), pathForWindow(two, ['a', 'b'], 'b')], ['/m/0', '/m/1']);
+        assertEqual([pathForWindow(two, ['a', 'b', 'c'], 'c'), pathForWindow(two, ['b'], 'b')], [null, null]);
+        const one = {service: ':1.5', paths: ['/m/3']};
+        assertEqual([pathForWindow(one, ['a', 'b'], 'a'), pathForWindow(one, ['a', 'b'], 'b'), pathForWindow(one, [], 'x')],
+            ['/m/3', null, '/m/3']);
+    },
+
     labels() {
         assertEqual([sameLabel('_Préférences…', 'preferences'), sameLabel('Open _With...', 'Open With'),
             sameLabel('', ''), sameLabel('Close', 'Close All')], [true, true, false, false]);
