@@ -7,6 +7,7 @@ import Gio from 'gi://Gio';
 const MAX_UI_FILES = 80;
 const MAX_UI_BYTES = 512 * 1024;
 const MAX_FILES = 16;
+const MAX_SCRIPTS = 48;
 
 // GtkBuilder XML -> {domain, menus: [{id, items}]}; item: {label, action, target,
 // hiddenWhen, context, accel, children (submenu)} or {section: [...]}.
@@ -468,7 +469,7 @@ async function loadResources(path, cancellable) {
     }
 }
 
-// Paths of the GtkBuilder files in a resource, sorted.
+// Paths of the GtkBuilder files (and GJS scripts) in a resource, sorted.
 function uiPaths(resource) {
     const paths = [];
     const visit = dir => {
@@ -481,7 +482,7 @@ function uiPaths(resource) {
         for (const child of children) {
             if (child.endsWith('/'))
                 visit(dir + child);
-            else if (child.endsWith('.ui'))
+            else if (child.endsWith('.ui') || child.endsWith('.js'))
                 paths.push(dir + child);
         }
     };
@@ -500,8 +501,8 @@ function lookupText(resource, path) {
 
 // [{path, xml}] for each GtkBuilder file in the file's GResources and templates.
 export async function readUiFiles(file, cancellable = null) {
-    // Plain builder files (Python apps load them from their data dir).
-    if (/\.(ui|glade)$/.test(file)) {
+    // Plain builder files and scripts (Python apps load them from their data dir).
+    if (/\.(ui|glade|py|js)$/.test(file)) {
         const xml = readText(file);
         return xml && xml.length <= MAX_UI_BYTES ? [{path: file, xml}] : [];
     }
@@ -523,7 +524,8 @@ function readText(path) {
 
 // Files holding the process's builder files: its executable, mapped .gresource
 // files, and the .gresource, .ui and .glade files in its data dirs
-// (/usr/share/<name>, Flatpak's /app/share/<name>; name: app id, executable or script).
+// (/usr/share/<name>, Flatpak's /app/share/<name>; name: app id, executable or
+// script), then the .py and .js files there (accels set in code).
 export function resourceFiles(pid, appId = null) {
     const files = new Set();
     const root = `/proc/${pid}/root`;
@@ -550,14 +552,14 @@ export function resourceFiles(pid, appId = null) {
     const candidates = [appId, appId?.split('.').pop(), base, scriptName(pid, base)];
     const names = [...new Set(candidates.flatMap(n => [n, n?.toLowerCase()]))]
         .filter(n => n && /^[\w.-]+$/.test(n));
-    const uis = [];
+    const uis = [], scripts = [];
     for (const dir of names.flatMap(n => [`/usr/share/${n}`, `/usr/local/share/${n}`, `${root}/app/share/${n}`])) {
         for (const name of listDir(dir).filter(n => n.endsWith('.gresource')).slice(0, MAX_FILES))
             files.add(`${dir}/${name}`);
-        builderFiles(dir, 0, uis);
+        builderFiles(dir, 0, uis, scripts);
     }
     files.delete(null);
-    return [...[...files].slice(0, MAX_FILES), ...new Set(uis)];
+    return [...[...files].slice(0, MAX_FILES), ...new Set(uis), ...new Set(scripts)];
 }
 
 // Interpreted apps (python3 /usr/bin/menulibre, python3 -m pkg): the script's name.
@@ -574,16 +576,18 @@ function scriptName(pid, exe) {
     return null;
 }
 
-// .ui and .glade files under `dir`, two levels down at most.
-function builderFiles(dir, depth, out) {
+// .ui, .glade and script (.py, .js) files under `dir`, two levels down at most.
+function builderFiles(dir, depth, out, scripts) {
     for (const name of listDir(dir)) {
         if (out.length >= MAX_UI_FILES)
             return;
         const path = `${dir}/${name}`;
         if (/\.(ui|glade)$/.test(name))
             out.push(path);
+        else if (/\.(py|js)$/.test(name) && scripts.length < MAX_SCRIPTS)
+            scripts.push(path);
         else if (depth < 2 && !name.startsWith('.') && GLib.file_test(path, GLib.FileTest.IS_DIR))
-            builderFiles(path, depth + 1, out);
+            builderFiles(path, depth + 1, out, scripts);
     }
 }
 
@@ -608,9 +612,13 @@ export async function readAppMenu(pid, cancellable, appId = null) {
     const shortcuts = {actions: {}, titles: {}};
     let domain = null;
     for (const file of resourceFiles(pid, appId)) {
-        for (const {xml} of await readUiFiles(file, cancellable)) {
+        for (const {path, xml} of await readUiFiles(file, cancellable)) {
             if (!xml)
                 continue;
+            if (/\.(py|js)$/.test(path ?? '')) {
+                parseAccelCalls(xml, shortcuts);
+                continue;
+            }
             if (xml.includes('Shortcut'))
                 parseShortcuts(xml, shortcuts);
             const widgets = parseWidgetMenus(xml);
@@ -633,14 +641,14 @@ export async function readAppMenu(pid, cancellable, appId = null) {
 
 // Shortcuts a GtkBuilder file declares, into `out` (first one wins):
 // actions: {'win.new-tab': accel}, from GtkShortcut "action(...)" triggers and
-// GtkShortcutsShortcut action-name; titles: {normalized title: accel}, from
+// GtkShortcutsShortcut / AdwShortcutsItem action-name; titles: {normalized title: accel}, from
 // shortcuts windows (their titles often match menu labels).
 export function parseShortcuts(xml, out = {actions: {}, titles: {}}) {
     const property = (body, name) => {
         const m = new RegExp(`<property name="${name}"[^>]*>([^<]*)<`).exec(body);
         return m ? unescape(m[1]).trim() : null;
     };
-    const objects = /<object class="(GtkShortcut|GtkShortcutsShortcut)"[^>]*>([\s\S]*?)<\/object>/g;
+    const objects = /<object class="(GtkShortcut|GtkShortcutsShortcut|AdwShortcutsItem)"[^>]*>([\s\S]*?)<\/object>/g;
     for (const [, cls, body] of xml.matchAll(objects)) {
         if (cls === 'GtkShortcut') {
             const accel = firstAccel(property(body, 'trigger'), '|');
@@ -658,6 +666,28 @@ export function parseShortcuts(xml, out = {actions: {}, titles: {}}) {
         const title = normalizeLabel(property(body, 'title'));
         if (title)
             out.titles[title] ??= accel;
+    }
+    return out;
+}
+
+// Accels a Python or GJS app sets in code, in files that call
+// set_accels_for_action: ('win.open', ['<Ctrl>o']) pairs (direct calls, lists).
+export function parseAccelCalls(text, out = {actions: {}, titles: {}}) {
+    if (!text.includes('set_accels_for_action'))
+        return out;
+    const pairs = /["']((?:app|win|window|doc|view)\.[\w-]+)["']\s*,\s*[[(]\s*["']([^"']+)["']/g;
+    for (const [, action, accel] of text.matchAll(pairs)) {
+        if (isAccel(accel))
+            out.actions[action] ??= accel;
+    }
+    // GNOME Builder's template: create_action('about', cb, ['<primary>q']), with
+    // the prefix from that file's set_accels_for_action(f"app.{name}") (else both).
+    const prefix = /set_accels_for_action\(\s*(?:f["'](app|win)\.\{|["'](app|win)\.["']\s*\+)/.exec(text);
+    const prefixes = prefix ? [prefix[1] ?? prefix[2]] : ['app', 'win'];
+    const helper = /create_action\(\s*["']([\w-]+)["']\s*,[^\[\n]*?\[\s*["']([^"']+)["']/g;
+    for (const [, name, accel] of text.matchAll(helper)) {
+        if (isAccel(accel))
+            prefixes.forEach(p => (out.actions[`${p}.${name}`] ??= accel));
     }
     return out;
 }
