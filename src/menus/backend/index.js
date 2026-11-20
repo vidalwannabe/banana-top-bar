@@ -6,7 +6,7 @@ import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
 import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion} from './actions.js';
-import {sendAccel, dropKeyboard} from './keys.js';
+import {sendAccel, dropKeyboard, waitForWindowFocus} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope, pathForWindow} from './probe.js';
 import {A11yBus} from './a11y.js';
@@ -177,8 +177,10 @@ export class MenuBackend extends Signals.EventEmitter {
                 });
             }
             const entry = this._registrarEntry(window);
-            if (entry)
-                return new DBusMenuSource(entry.service, entry.path);
+            if (entry) {
+                return new DBusMenuSource(entry.service, entry.path,
+                    {beforeClick: () => waitForWindowFocus(window)});
+            }
             if (window.gtk_unique_bus_name) {
                 return new ActionsMenuSource({
                     busName: window.gtk_unique_bus_name,
