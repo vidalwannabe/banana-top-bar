@@ -165,14 +165,18 @@ export class TrayHost {
         entry.button = button;
         const box = Main.panel._rightBox;
         const qs = Main.panel.statusArea.quickSettings?.container;
-        // App icons go before our widgets and the system icons, as on macOS.
+        // App icons go right after Now Playing, else before our other widgets and the
+        // system icons, as on macOS (the order module then applies status-order).
         const children = box.get_children();
+        const nowPlaying = children.indexOf(Main.panel.statusArea['banana-now-playing']?.container);
         const ours = Object.entries(Main.panel.statusArea)
             .filter(([r]) => r.startsWith('banana-') && !r.startsWith('banana-tray-'))
             .map(([, i]) => children.indexOf(i?.container))
             .filter(i => i >= 0);
         const qsIndex = qs && qs.get_parent() === box ? children.indexOf(qs) : children.length;
-        const index = ours.length ? Math.min(...ours) : qsIndex;
+        let index = ours.length ? Math.min(...ours) : qsIndex;
+        if (nowPlaying >= 0)
+            index = nowPlaying + 1;
         Main.panel.addToStatusArea(role, button, index, 'right');
     }
 

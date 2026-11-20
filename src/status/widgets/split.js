@@ -134,8 +134,10 @@ class SplitIcon {
             if (!spec.percentage) {
                 const sw = new PopupMenu.PopupSwitchMenuItem(_('On'), toggle.checked);
                 sw.connect('toggled', (_i, state) => {
+                    // St.Button's clicked carries the mouse button; without it
+                    // GJS throws and the toggle never changes.
                     if (state !== toggle.checked)
-                        toggle.emit('clicked');
+                        toggle.emit('clicked', Clutter.BUTTON_PRIMARY);
                 });
                 menu.addMenuItem(sw);
             }
