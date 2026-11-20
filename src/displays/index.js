@@ -4,6 +4,7 @@ import * as CtrlAltTab from 'resource:///org/gnome/shell/ui/ctrlAltTab.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import {BananaModule} from '../shared/module.js';
+import {withoutWindowColor} from '../appearance/windowColor.js';
 import {BAR_CLASS, SecondaryBar} from './secondaryBar.js';
 
 // Opacity of a bar on a monitor without the focused window (~0.6).
@@ -236,11 +237,12 @@ export class DisplaysModule extends BananaModule {
     }
 
     _syncStyle(bar) {
-        const classes = (Main.panel.get_style_class_name() ?? '')
-            .split(/\s+/).filter(c => c && c !== BAR_CLASS);
+        // The window color belongs to the primary monitor's window: not copied.
+        const [classes, style] = withoutWindowColor((Main.panel.get_style_class_name() ?? '')
+            .split(/\s+/).filter(c => c && c !== BAR_CLASS), Main.panel.get_style());
         classes.push(BAR_CLASS);
         bar.set_style_class_name(classes.join(' '));
-        bar.set_style(Main.panel.get_style());
+        bar.set_style(style);
         bar.set_style_pseudo_class(Main.panel.get_style_pseudo_class());
     }
 

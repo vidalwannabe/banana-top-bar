@@ -1,0 +1,32 @@
+/* The window color module (src/appearance/windowColor.js): the background is
+   an inline style with the maximized window's header bar color; these rules
+   pick light or dark text and icons for it. The extra .banana-window-color
+   class wins over the transparency module's text rules. Pressed and hovered
+   buttons keep the theme's look. */
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-light .panel-button,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-light .panel-button StIcon,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-light .panel-button StLabel {
+  color: #ffffff;
+}
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-light .panel-button#panelActivities .workspace-dot {
+  background-color: #ffffff;
+}
+
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button StIcon,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button StLabel {
+  color: #222226;
+}
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button#panelActivities .workspace-dot {
+  background-color: #222226;
+}
+
+/* Recording and screen sharing indicators keep white text on their color. */
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-recording-indicator,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-recording-indicator StIcon,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-recording-indicator StLabel,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-sharing-indicator,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-sharing-indicator StIcon,
+#panel.banana-top-bar.banana-window-color.banana-window-color-text-dark .panel-button.screen-sharing-indicator StLabel {
+  color: #fafafb;
+}

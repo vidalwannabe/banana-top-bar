@@ -20,6 +20,7 @@
 
     <!-- Auto-hide -->
     <key name="transparent-bar" type="b"><default>false</default><summary>Transparent bar with text colored for the wallpaper</summary></key>
+    <key name="window-color-bar" type="b"><default>false</default><summary>Color the bar like the header bar of a maximized window</summary></key>
     <key name="autohide-mode" enum="org.gnome.shell.extensions.banana-top-bar.AutohideMode"><default>'fullscreen'</default><summary>When the bar hides: never, in full screen, on the desktop or always</summary></key>
     <key name="reveal-delay" type="i"><range min="0" max="2000"/><default>150</default><summary>Milliseconds the pointer stays at the top edge before the bar appears</summary></key>
     <key name="hide-delay" type="i"><range min="0" max="5000"/><default>500</default><summary>Milliseconds before the bar hides again</summary></key>
