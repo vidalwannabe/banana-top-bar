@@ -19,7 +19,8 @@ macOS menu bar: it follows the app in front of you.
 
 ## What it does not do
 
-- No menus inside the window of non-GTK apps that export none: the Firefox ☰ menu, Electron and Chromium in-window menus, Qt apps without a global menu. Those toolkits join the accessibility bus only when accessibility is turned on for the whole session, and their menus exist only while open. They still get the app, Window and Help menus.
+- No menus inside the window of Firefox (☰), Electron and Chromium: those menus exist only while open. They still get the app, Window and Help menus.
+- Qt apps without a global menu (for example a Flatpak with no access to the menu registrar) show their in-window menu bar in the bar only when accessibility is on for the session (`gsettings set org.gnome.desktop.interface toolkit-accessibility true`, then restart the app).
 - Shortcuts that compiled GTK apps (C, Vala, Rust) set in code are not shown next to their items; GTK does not publish them.
 - No Services menu, Siri, Option-key alternate items or notch handling.
 
