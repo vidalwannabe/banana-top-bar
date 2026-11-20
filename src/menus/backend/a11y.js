@@ -193,7 +193,7 @@ export class A11yBus {
         if (!found && scope && readScope) {
             for (const [i, app] of apps.entries()) {
                 if (owners[i] > 0 && await readScope(owners[i]) === scope) {
-                    found = app;
+                    found = {...app, byScope: true};
                     break;
                 }
             }
@@ -206,8 +206,8 @@ export class A11yBus {
         return found;
     }
 
-    // The app's window named `title`, else its active one, else (when `alone`:
-    // the app has one window) its only one.
+    // The app's window named `title`, else (not for a root found by scope) its
+    // active one, else (when `alone`: the app has one window) its only one.
     async findWindow(app, title, alone = false) {
         let tops = [];
         try {
@@ -220,7 +220,7 @@ export class A11yBus {
         if (named.length === 1)
             return named[0].node;
         const active = infos.filter(i => hasState(i.states, State.ACTIVE));
-        if (active.length === 1)
+        if (active.length === 1 && !app.byScope)
             return active[0].node;
         return alone && infos.length === 1 ? infos[0].node : null;
     }

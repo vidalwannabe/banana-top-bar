@@ -553,8 +553,9 @@ export class StatusOrder {
             if (!list.includes(role))
                 this._settings.set_strv(HIDDEN_KEY, [...list, role]);
         });
-        // Keep at least one item, so Alt + right click stays reachable.
-        hide.setSensitive(visibleCount > 1);
+        // Keep at least one item, so Alt + right click stays reachable; items
+        // named after a bus name can't be hidden (another app gets it next time).
+        hide.setSensitive(visibleCount > 1 && lasting(role));
 
         const sub = new PopupMenu.PopupSubMenuMenuItem(_('Show Hidden Items'));
         if (hidden.length === 0) {

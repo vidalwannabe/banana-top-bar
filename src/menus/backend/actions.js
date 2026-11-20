@@ -55,13 +55,20 @@ const HELPERS = new Set(['xdg-dbus-proxy', 'bwrap']);
 const SHELL_PID = new Gio.Credentials().get_unix_pid();
 const MAX_SCOPE_PIDS = 64;
 
+const names = new Map(); // pid -> process name
+
 function processName(pid) {
+    if (names.has(pid))
+        return names.get(pid);
+    let name = null;
     try {
         const [ok, bytes] = GLib.file_get_contents(`/proc/${pid}/comm`);
-        return ok ? new TextDecoder().decode(bytes).trim() : null;
-    } catch {
-        return null;
-    }
+        name = ok ? new TextDecoder().decode(bytes).trim() : null;
+    } catch {}
+    if (names.size > MAX_CACHE * 4)
+        names.clear();
+    names.set(pid, name);
+    return name;
 }
 
 // Not the Shell (Nautilus windows report its pid) nor a sandbox helper.
