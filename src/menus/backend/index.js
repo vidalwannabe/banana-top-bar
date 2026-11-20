@@ -4,10 +4,11 @@ import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
 import {GtkMenuSource} from './gtkmenu.js';
-import {ActionsMenuSource, prefetchForBus, isGtkProcess} from './actions.js';
+import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion} from './actions.js';
 import {sendAccel, dropKeyboard} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope} from './probe.js';
+import {A11yBus} from './a11y.js';
 
 // Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
 // gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu),
@@ -62,6 +63,7 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrarId = this._registrar.connect('changed', (_r, xid) => this._onRegistrarChanged(xid));
         this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
         this._registrar.start();
+        this._a11y = new A11yBus();
         // Reads hamburger menus ahead, so switching apps shows them at once.
         this._createdId = global.display.connect('window-created', (_d, w) => {
             const id = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
@@ -98,6 +100,8 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrar.disconnect(this._registrarPidId);
         this._registrar.stop();
         this._registrar = null;
+        this._a11y.destroy();
+        this._a11y = null;
         dropKeyboard();
     }
 
@@ -184,17 +188,42 @@ export class MenuBackend extends Signals.EventEmitter {
                     windowPid: window.get_pid(),
                     windowTitle: () => window.get_title(),
                     sendAccel,
+                    a11y: this._a11yFor(window),
                 });
             }
             if (isGtkProcess(window.get_pid())) {
                 return new ActionsMenuSource({pid: window.get_pid(), readMenu: true,
                     appId: window.get_sandboxed_app_id?.() || null,
-                    windowTitle: () => window.get_title(), sendAccel});
+                    windowTitle: () => window.get_title(), sendAccel,
+                    a11y: this._a11yFor(window)});
             }
         } catch (e) {
             log.error('creating a menu source failed:', e);
         }
         return null;
+    }
+
+    // AT-SPI access to the window's app (a11y.js): found by the app's pid, the
+    // window's pid or (sandboxed apps) the window's systemd scope.
+    _a11yFor(window) {
+        const bus = this._a11y;
+        const app = async pid => {
+            const pids = [...new Set([pid, window.get_pid()].filter(p => p > 0))];
+            const scope = await readCgroup(window.get_pid());
+            return bus.findApp(pids, /\/app-[^/]+\.scope$/.test(scope ?? '') ? scope : null, readCgroup);
+        };
+        return {
+            available: async pid => (await app(pid) ? gtkVersion(pid) || gtkVersion(window.get_pid()) : 0),
+            run: async (pid, target) => {
+                const root = await app(pid);
+                const win = root && await bus.findWindow(root, window.get_title());
+                if (!win)
+                    return false;
+                if (target.kind === 'menubar')
+                    return bus.clickMenubar(win, target.trail, target.label);
+                return bus.runAction(win, target.action);
+            },
+        };
     }
 
     // Registrar entry by X window id, else by process (Wayland apps with no X window).

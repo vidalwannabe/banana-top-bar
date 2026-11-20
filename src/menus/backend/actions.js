@@ -10,9 +10,11 @@ import {readCgroup} from './registrar.js';
 // files (uifile.js), becomes the bar's Options menu. Exported actions (org.gtk.Actions)
 // run directly; others through the item's accel or the standard GNOME shortcut.
 // Apps without GtkApplication (no bus name) give `pid`: shortcuts only.
+// Last resort, items with neither run over AT-SPI (a11y.js) when the app is on
+// the accessibility bus.
 // Options: connection?, busName, applicationPath?, windowPath?, readMenu?, appId?,
 // windowPid?, pid? (no bus name), windowTitle?() (picks the window's own menu bar),
-// sendAccel?(gtkAccel).
+// sendAccel?(gtkAccel), a11y? {available(pid) -> Promise<GTK version or 0>, run(pid, target) -> Promise<bool>}.
 
 // Standard GNOME shortcuts by action name, for actions that aren't exported.
 const STANDARD_ACCELS = {
@@ -64,19 +66,26 @@ function processName(pid) {
 
 const isApp = pid => pid > 0 && pid !== SHELL_PID && !HELPERS.has(processName(pid));
 
-const gtkPids = new Map(); // pid -> bool
+const gtkPids = new Map(); // pid -> 3, 4 or 0
 
-// Whether the process runs GTK 3 or 4 (for windows without GtkApplication).
-export function isGtkProcess(pid) {
+// The GTK major version the process runs (0 for none).
+export function gtkVersion(pid) {
     if (!isApp(pid))
-        return false;
+        return 0;
     if (!gtkPids.has(pid)) {
         if (gtkPids.size > MAX_CACHE * 4)
             gtkPids.clear();
-        gtkPids.set(pid, /\/libgtk-[34]\.so/.test(readText(`/proc/${pid}/maps`) ?? ''));
+        const m = /\/libgtk-([34])\.so/.exec(readText(`/proc/${pid}/maps`) ?? '');
+        gtkPids.set(pid, m ? Number(m[1]) : 0);
     }
     return gtkPids.get(pid);
 }
+
+// Whether the process runs GTK 3 or 4 (for windows without GtkApplication).
+export const isGtkProcess = pid => gtkVersion(pid) > 0;
+
+// Lets the menu close and drop its grab before an AT-SPI click.
+const A11Y_DELAY_MS = 150;
 
 function busOwnerPid(busName, connection) {
     return new Promise(resolve => {
@@ -213,7 +222,12 @@ export class ActionsMenuSource extends MenuSource {
         super();
         this._connection = params.connection ?? Gio.DBus.session;
         this._sendAccel = params.sendAccel ?? null;
+        this._busName = params.busName ?? null;
+        this._windowPid = params.windowPid ?? 0;
         this._windowTitle = params.windowTitle ?? null;
+        this._a11y = params.a11y ?? null;
+        this._a11yGtk = 0; // GTK version of an app on the accessibility bus
+        this._a11yTimer = 0;
         this._bar = null;
         this._groups = {};
         this._handlers = [];
@@ -230,6 +244,7 @@ export class ActionsMenuSource extends MenuSource {
             log.error('ActionsMenuSource', e);
         }
         const pid = params.busName ? busPids.get(params.busName) : params.pid;
+        this._pid = pid ?? 0;
         this._menuDone = !params.readMenu;
         if (pid !== undefined && menuResults.has(pid)) {
             this._menu = menuResults.get(pid);
@@ -240,6 +255,22 @@ export class ActionsMenuSource extends MenuSource {
             this._loadMenuForPid(params.pid, params.appId);
         else if (!this._menuDone)
             this._loadMenu(params.busName, params.appId, params.windowPid ?? 0);
+        this._checkA11y();
+    }
+
+    // Items left without an action or shortcut show only for apps on the accessibility bus.
+    async _checkA11y() {
+        if (!this._a11y)
+            return;
+        let pid = this._pid;
+        if (!pid && this._busName)
+            pid = await pidForBus(this._busName, this._connection, this._windowPid);
+        const gtk = pid > 0 ? await this._a11y.available(pid).catch(() => 0) : 0;
+        if (this._destroyed || !gtk)
+            return;
+        this._pid = pid;
+        this._a11yGtk = gtk;
+        this._rebuild(true);
     }
 
     // About/Preferences stay in Options, not copied into the app-name menu;
@@ -264,6 +295,8 @@ export class ActionsMenuSource extends MenuSource {
         try {
             if (t.accel)
                 this._sendAccel?.(t.accel);
+            else if (t.a11y)
+                this._runA11y(item, t.a11y);
             else
                 t.group.activate_action(t.name, t.target);
         } catch (e) {
@@ -271,10 +304,28 @@ export class ActionsMenuSource extends MenuSource {
         }
     }
 
+    _runA11y(item, target) {
+        if (this._a11yTimer)
+            GLib.source_remove(this._a11yTimer);
+        this._a11yTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, A11Y_DELAY_MS, () => {
+            this._a11yTimer = 0;
+            if (!this._destroyed) {
+                this._a11y.run(this._pid, target).then(done => {
+                    if (!done)
+                        log.warn(`no accessible item matched ${item.label ?? item.id}`);
+                }).catch(e => log.warn(`accessible click on ${item.id} failed:`, e));
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
     destroy() {
         if (this._destroyed)
             return;
         this._destroyed = true;
+        if (this._a11yTimer)
+            GLib.source_remove(this._a11yTimer);
+        this._a11yTimer = 0;
         this._cancellable.cancel();
         this._debouncer.destroy();
         for (const [group, id] of this._handlers)
@@ -359,7 +410,7 @@ export class ActionsMenuSource extends MenuSource {
         const entries = this._bar?.items ?? this._menu?.items ?? null;
         count(entries ?? []);
         const items = entries
-            ? this._fromMenu(entries, 'ui', targets, new Set())
+            ? this._fromMenu(entries, 'ui', targets, new Set(), [])
             : this._fromKnown(targets);
         const before = signature(this._items);
         this._items = tidy(items);
@@ -382,26 +433,27 @@ export class ActionsMenuSource extends MenuSource {
         return items;
     }
 
-    // Parsed items -> MenuItems; `accels` drops repeats (Fullscreen / Leave Fullscreen).
-    _fromMenu(entries, prefix, targets, accels) {
+    // Parsed items -> MenuItems; `accels` drops repeats (Fullscreen / Leave Fullscreen);
+    // `trail`: the translated labels of the parent submenus.
+    _fromMenu(entries, prefix, targets, accels, trail) {
         const out = [];
         entries.forEach((entry, i) => {
             const id = `${prefix}.${i}`;
             if (entry.section) {
                 out.push(makeItem({id: `${id}:sep`, type: 'separator'}));
-                out.push(...this._fromMenu(entry.section, `${id}s`, targets, accels));
+                out.push(...this._fromMenu(entry.section, `${id}s`, targets, accels, trail));
                 return;
             }
             const label = translate(this._menu.domain, entry.label, entry.context);
             if (!label)
                 return;
             if (entry.children) {
-                const children = tidy(this._fromMenu(entry.children, id, targets, accels));
+                const children = tidy(this._fromMenu(entry.children, id, targets, accels, [...trail, label]));
                 if (children.some(c => c.type !== 'separator'))
                     out.push(makeItem({id, label, type: 'submenu', children}));
                 return;
             }
-            const item = this._item(id, label, entry, targets, accels);
+            const item = this._item(id, label, entry, targets, accels, trail);
             if (item)
                 out.push(item);
         });
@@ -435,7 +487,24 @@ export class ActionsMenuSource extends MenuSource {
             s?.titles[normalizeLabel(entry.label)] || null;
     }
 
-    _item(id, label, entry, targets, accels) {
+    // Over AT-SPI: GTK 3 menu bar items by their labels, GTK 4 actions by name
+    // (GTK 3 doesn't list actions; GTK 4 lists only enabled ones, so a disabled
+    // item does nothing).
+    _a11yItem(id, label, entry, targets, trail) {
+        if (!this._a11yGtk || entry.target !== null)
+            return null;
+        let target = null;
+        if (this._bar)
+            target = {kind: 'menubar', trail, label};
+        else if (entry.action && this._a11yGtk === 4)
+            target = {kind: 'action', action: entry.action};
+        if (!target)
+            return null;
+        targets.set(id, {a11y: target});
+        return makeItem({id, label, action: entry.action});
+    }
+
+    _item(id, label, entry, targets, accels, trail = []) {
         const name = entry.action?.slice(entry.action.indexOf('.') + 1);
         // The app menu has Quit already (widget items: by their Ctrl+Q).
         if (name === 'quit' || /^<(control|primary|ctrl)>(<shift>)?q$/i.test(entry.accel ?? ''))
@@ -471,7 +540,9 @@ export class ActionsMenuSource extends MenuSource {
         if (entry.target !== null && !(own && this._actionCount.get(entry.action) === 1))
             return null;
         const accel = own || (entry.target === null ? STANDARD_ACCELS[name] : null);
-        if (!accel || accels.has(accel))
+        if (!accel)
+            return this._a11yItem(id, label, entry, targets, trail);
+        if (accels.has(accel))
             return null;
         accels.add(accel);
         targets.set(id, {accel});
