@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 
-// Helpers for auto-hide and transparency; gi:// imports only, so plain gjs can test them.
+// Helpers for auto-hide, transparency and the window color; gi:// imports only, so plain gjs can test them.
 
 // Named one-shot timeouts; re-adding a pending name replaces it.
 export class Timers {
@@ -86,4 +86,55 @@ export function parseColor(text) {
     if (m)
         return {r: +m[1], g: +m[2], b: +m[3]};
     return null;
+}
+
+function srgbToLinear(c) {
+    c /= 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+}
+
+// WCAG relative luminance (0 black .. 1 white) of 0-255 channels.
+export function relativeLuminance(r, g, b) {
+    return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+// True when dark text has more contrast than white text on this luminance.
+export function prefersDarkText(luminance) {
+    return (luminance + 0.05) / 0.05 > 1.05 / (luminance + 0.05);
+}
+
+// Rectangle intersection; returns null when empty.
+export function intersect(a, b) {
+    const x1 = Math.max(a.x, b.x);
+    const y1 = Math.max(a.y, b.y);
+    const x2 = Math.min(a.x + a.width, b.x + b.width);
+    const y2 = Math.min(a.y + a.height, b.y + b.height);
+    if (x2 <= x1 || y2 <= y1)
+        return null;
+    return {x: x1, y: y1, width: x2 - x1, height: y2 - y1};
+}
+
+// Owns one fragment of an actor's inline style, keeping what other code set.
+export class InlineStyle {
+    constructor(actor) {
+        this._actor = actor;
+        this._fragment = '';
+    }
+
+    get fragment() {
+        return this._fragment;
+    }
+
+    set(css) {
+        let current = this._actor.get_style() ?? '';
+        if (this._fragment && current.includes(this._fragment))
+            current = current.replace(this._fragment, '');
+        this._fragment = css;
+        const next = `${current}${css}`;
+        this._actor.set_style(next.trim() ? next : null);
+    }
+
+    clear() {
+        this.set('');
+    }
 }

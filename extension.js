@@ -5,6 +5,7 @@ import {PanelExtras} from './src/shared/panelExtras.js';
 import {makeLogger} from './src/shared/log.js';
 import {AutohideModule} from './src/appearance/autohide.js';
 import {TransparencyModule} from './src/appearance/transparency.js';
+import {WindowColorModule} from './src/appearance/windowColor.js';
 import {DisplaysModule} from './src/displays/index.js';
 import {SystemMenuModule} from './src/system-menu/index.js';
 import {GlobalMenuModule} from './src/menus/ui/index.js';
@@ -18,6 +19,7 @@ const MODULES = [
     ['status-widgets', StatusWidgetsModule],
     ['status-tray', StatusTrayModule],
     ['transparency', TransparencyModule],
+    ['window-color', WindowColorModule],
     ['autohide', AutohideModule],
     ['multi-monitor', DisplaysModule],
 ];

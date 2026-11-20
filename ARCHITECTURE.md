@@ -16,6 +16,8 @@ src/shared/               helpers every module may use (owner: core)
   log.js                  makeLogger(tag)
 src/appearance/autohide.js  auto-hide and reveal (owner: appearance)
 src/appearance/transparency.js  optional transparent bar with text for the wallpaper (owner: appearance)
+src/appearance/windowColor.js  optional bar color from a maximized window's header bar (owner: appearance)
+  windowWatcher.js, colorSampler.js  maximized window on the primary monitor; screen color reads
 src/displays/             a bar on every monitor, dimming (owner: displays)
 src/system-menu/          banana menu in place of Activities (owner: system-menu)
 src/menus/model.js        MenuItem / MenuSource contract (owner: core)
@@ -79,7 +81,11 @@ Dynamic values (opacity) go through inline `set_style()`. The bar's
 background, text, icon and pressed-button colors come from the GNOME Shell
 theme (which tools like Shell Color Manager recolor). The one exception is the
 Transparent Bar option: it clears the background and picks light or dark text
-and icons for the wallpaper; pressed buttons stay the theme's.
+and icons for the wallpaper; pressed buttons stay the theme's. The Color of the
+Maximized Window option goes over both: while a window is maximized on the
+primary monitor, the bar takes its header bar color (an inline style, read from
+the screen just below the bar) with light or dark text. The displays module
+does not copy that color to the other bars.
 
 ## Shared services (`this.services`)
 
