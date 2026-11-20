@@ -8,7 +8,7 @@ macOS menu bar: it follows the app in front of you.
 ## Features
 
 - **System menu** in place of Activities: About this computer, Settings, Recent Items, Force Quit, Suspend, Restart, Shut Down, Lock and Log Out.
-- **Global app menus** for apps that export them (GTK apps with a menu bar, GTK3 apps with `appmenu-gtk3-module`, Qt and KDE apps, Electron and Chromium on XWayland, LibreOffice, JetBrains IDEs, Firefox with its global menu turned on, Flatpak apps that publish a menu without registering it).
+- **Global app menus** for apps that export them (GTK apps with a menu bar, GTK 3 apps on X11 with `appmenu-gtk3-module`, Qt and KDE apps, Electron and Chromium on XWayland, LibreOffice, JetBrains IDEs, Firefox with its global menu turned on, Flatpak apps that publish a menu without registering it).
 - **Options menu** with the hamburger menu of GTK apps (GTK 3 and 4, Flatpak included), read from the app's own files. Items run through the app's D-Bus actions, else its keyboard shortcut, else its accessibility interface (AT-SPI). GTK 3 menu bars drawn inside the window (virt-manager) show as the app's menus.
 - **App menu, Window menu and Help menu with search** for every app, including the ones without exported menus.
 - **Keyboard:** `Ctrl+F2` focuses the bar (a shortcut to open the first menu can be set in the preferences), `Shift+Super+/` searches the menus.
@@ -42,7 +42,7 @@ gnome-extensions enable banana-top-bar@vidalwannabe.github.io
 
 ## More app menus
 
-GTK3 apps export their menus with the `appmenu-gtk3-module` package:
+GTK 3 apps running on X11 (XWayland, for example with `GDK_BACKEND=x11`) export their live menu bar with the `appmenu-gtk3-module` package. On Wayland the module exports nothing; there the extension reads GTK 3 menu bars from the app's own files instead.
 
 ```bash
 sudo apt install appmenu-gtk3-module
