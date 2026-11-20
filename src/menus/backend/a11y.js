@@ -181,10 +181,15 @@ export class A11yBus {
             '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'GetConnectionUnixProcessID',
             new GLib.Variant('(s)', [app.name]), '(u)', this._cancellable)
             .then(([pid]) => pid, () => 0)));
-        // In the order of `pids` (the app's own pid first).
+        // In the order of `pids` (the app's own pid first); Qt registers twice,
+        // once with no windows: the first root that has children.
         let found = null;
-        for (const pid of pids)
-            found ??= apps.find((a, i) => owners[i] === pid) ?? null;
+        for (const pid of pids) {
+            for (const app of apps.filter((a, i) => owners[i] === pid)) {
+                if (!found && (await this.children(app).catch(() => [])).length)
+                    found = app;
+            }
+        }
         if (!found && scope && readScope) {
             for (const [i, app] of apps.entries()) {
                 if (owners[i] > 0 && await readScope(owners[i]) === scope) {

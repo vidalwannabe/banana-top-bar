@@ -69,15 +69,17 @@ export const isApp = pid => pid > 0 && pid !== SHELL_PID && !HELPERS.has(process
 
 const gtkPids = new Map(); // pid -> 3, 4 or 0
 
-// The GTK major version the process runs (0 for none).
+// The GTK major version the process runs (0 for none, and for Qt apps).
 export function gtkVersion(pid) {
     if (!isApp(pid))
         return 0;
     if (!gtkPids.has(pid)) {
         if (gtkPids.size > MAX_CACHE * 4)
             gtkPids.clear();
-        const m = /\/libgtk-([34])\.so/.exec(readText(`/proc/${pid}/maps`) ?? '');
-        gtkPids.set(pid, m ? Number(m[1]) : 0);
+        const maps = readText(`/proc/${pid}/maps`) ?? '';
+        const m = /\/libgtk-([34])\.so/.exec(maps);
+        // Qt apps load GTK for their platform theme: not GTK apps.
+        gtkPids.set(pid, m && !/\/libQt[56]Core\.so/.test(maps) ? Number(m[1]) : 0);
     }
     return gtkPids.get(pid);
 }

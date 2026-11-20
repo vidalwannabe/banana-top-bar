@@ -134,10 +134,17 @@ Where menus come from:
    for apps on the accessibility bus, and nothing is clicked when more than
    one item matches.
 
+5. Other apps' in-window menu bars over AT-SPI (`a11ymenu.js`, Qt without a
+   global menu): read while closed (MENU_BAR > MENU_ITEM > POPUP_MENU >
+   MENU_ITEM), items run their "Press" action (never "ShowMenu"), submenus are
+   read again before they open. Qt joins the accessibility bus only when
+   `org.a11y.Status` `IsEnabled` is on. A process with no menu bar there is
+   looked at twice, then left alone for a minute.
+
 Limits: KDE's `_KDE_NET_WM_APPMENU_*` X properties are not readable from
-Mutter JS. Firefox, Qt and Chromium join the accessibility bus only when
-`org.a11y.Status` `IsEnabled` is on, and their in-window menus are in the tree
-only while open, so they are not read. Compiled apps' `set_accels_for_action`
+Mutter JS. Firefox, Chromium and Electron put their menu items in the tree
+only while a menu is open, so they are not read (their empty menus are
+dropped). Compiled apps' `set_accels_for_action`
 accels are not shown (GTK exports them nowhere). Disabled GTK 4 actions are not
 listed over AT-SPI: their items do nothing.
 

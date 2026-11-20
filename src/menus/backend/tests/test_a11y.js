@@ -2,6 +2,8 @@ import {ActionsMenuSource} from '../actions.js';
 import {pickByLabel, sameLabel, hasState, State} from '../a11y.js';
 import {parseMenus, parseWidgetMenus} from '../uifile.js';
 import {pathForWindow} from '../probe.js';
+import {A11yMenuSource} from '../a11ymenu.js';
+import {A11yBus} from '../a11y.js';
 import {assertEqual, labels, sleep, until} from './helpers.js';
 
 // A fake AT-SPI runner: says the app runs GTK `gtk`, records the clicks.
@@ -13,7 +15,67 @@ function fakeA11y(gtk) {
     }};
 }
 
+const file0 = source => source.getRoot()[0].children[3];
+
+// A fake AT-SPI tree: [role, name, states bits, actions, children].
+function fakeBus(tree) {
+    const nodes = new Map();
+    let n = 0;
+    const add = ([role, name, states, actions, kids = []]) => {
+        const node = {name: ':1.9', path: `/n/${n++}`};
+        nodes.set(node.path, {role, name, states, actions, kids: kids.map(add)});
+        return node;
+    };
+    const root = add(tree);
+    const pressed = [];
+    const bus = Object.create(A11yBus.prototype);
+    Object.assign(bus, {
+        pressed, root,
+        children: async node => nodes.get(node.path).kids,
+        info: async node => {
+            const d = nodes.get(node.path);
+            return d ? {node, name: d.name, role: d.role, states: [d.states, 0]} : null;
+        },
+        actions: async node => nodes.get(node.path).actions,
+        doAction: async (node, i) => {
+            pressed.push([nodes.get(node.path).name, nodes.get(node.path).actions[i]]);
+            return true;
+        },
+    });
+    return bus;
+}
+
+const ON = 1 << State.SENSITIVE;
+const qtTree = [23, 'Kid3', ON, [], [[67, '', ON, [], [[34, '', ON, [], [
+    [35, 'File', ON, ['ShowMenu'], [[41, '', ON, [], [
+        [35, 'Open…', ON, ['Press']], [50, '', 0, []],
+        [35, 'Open Recent', 0, ['ShowMenu'], [[41, '', ON, [], [[35, 'No Entries', 0, ['Press']]]]]],
+        [8, 'Auto Save', ON | (1 << 4), ['Press']],
+        [50, '', 0, []]]]]],
+    [35, 'Help', ON, ['ShowMenu'], [[41, '', ON, [], []]]]]]]]]];
+
 export const tests = {
+    async qtMenubar() {
+        // A Qt menu bar read while closed; empty menus (Firefox before opening) are dropped.
+        const bus = fakeBus(qtTree);
+        const source = new A11yMenuSource({bus, findWindow: async () => bus.root});
+        await until(() => source.isReady(), 2000, 'load');
+        assertEqual(labels(source.getRoot()), [{File: ['Open…', '---', {'Open Recent': ['No Entries']}, 'Auto Save']}]);
+        assertEqual([file0(source).toggle, file0(source).toggled], ['checkbox', true]);
+        const file = source.getRoot()[0];
+        assertEqual(file.children.map(c => [c.type, c.enabled]),
+            [['normal', true], ['separator', true], ['submenu', false], ['normal', true]]);
+        source.activate(file.children[0]);
+        await sleep(50);
+        assertEqual(bus.pressed, [['Open…', 'Press']]);
+        assertEqual(await source.aboutToShow(file), false);
+        // Never ShowMenu: a submenu item is not pressed.
+        source.activate(file.children[2]);
+        await sleep(50);
+        assertEqual(bus.pressed.length, 1);
+        source.destroy();
+    },
+
     probePairing() {
         // Firefox: one path per window in creation order; never another window's path.
         const two = {service: ':1.5', paths: ['/m/0', '/m/1']};

@@ -10,6 +10,7 @@ import {sendAccel, dropKeyboard, waitForWindowFocus} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope, pathForWindow} from './probe.js';
 import {A11yBus} from './a11y.js';
+import {A11yMenuSource} from './a11ymenu.js';
 
 // Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
 // gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu),
@@ -30,6 +31,9 @@ const PROBE_RETRY_MS = 3000;
 const LATE_RETRY_MS = 400;
 const LATE_TRIES = 8;
 const MAX_LIVE_SOURCES = 4;
+// How long a process without an accessible menu bar is left alone.
+const NO_A11Y_BAR_MS = 60000;
+const A11Y_RETRY_MS = 2000;
 
 const log = makeLogger('menu-backend');
 
@@ -67,6 +71,8 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrarPidId = this._registrar.connect('pid-changed', (_r, pid) => this._onPidChanged(pid));
         this._registrar.start();
         this._a11y = new A11yBus();
+        this._noA11yBar = new Map(); // pid -> time until which it isn't walked again
+        this._a11yRetried = new Set(); // pids looked at twice
         // Reads hamburger menus ahead, so switching apps shows them at once.
         this._createdId = global.display.connect('window-created', (_d, w) => {
             const id = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
@@ -161,6 +167,9 @@ export class MenuBackend extends Signals.EventEmitter {
             // GTK apps without GtkApplication: their menus, through shortcuts.
             if (!bus && isGtkProcess(window.get_pid()))
                 return `shortcuts:${window.get_pid()}`;
+            // Other apps (Qt without a global menu): their menu bar over AT-SPI.
+            if (!bus && isApp(window.get_pid()) && !(this._noA11yBar.get(window.get_pid()) > Date.now()))
+                return `a11ymenu:${window.get_pid()}`;
         } catch (e) {
             log.error('reading window menu properties failed:', e);
         }
@@ -202,10 +211,47 @@ export class MenuBackend extends Signals.EventEmitter {
                     windowTitle: () => window.get_title(), sendAccel,
                     a11y: this._a11yFor(window)});
             }
+            if (isApp(window.get_pid()))
+                return this._a11yMenu(window);
         } catch (e) {
             log.error('creating a menu source failed:', e);
         }
         return null;
+    }
+
+    // A menu bar read over AT-SPI; a process without one is not walked again for a while.
+    _a11yMenu(window) {
+        const a11y = this._a11yFor(window);
+        const pid = window.get_pid();
+        const source = new A11yMenuSource({bus: this._a11y, findWindow: () => a11y.window(),
+            beforeClick: () => waitForWindowFocus(window)});
+        const id = source.connect('changed', () => {
+            if (!source.isReady())
+                return;
+            source.disconnect(id);
+            if (source.found || !this._enabled)
+                return;
+            // A new window's app joins the accessibility bus a moment later: one more look.
+            if (!this._a11yRetried.has(pid)) {
+                if (this._a11yRetried.size > 64)
+                    this._a11yRetried.clear();
+                this._a11yRetried.add(pid);
+                const timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, A11Y_RETRY_MS, () => {
+                    this._probeTimers?.delete(timer);
+                    if (this._cache.get(window)?.source === source) {
+                        this._forget(window, false);
+                        this.emit('menu-changed', window);
+                    }
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._probeTimers.add(timer);
+                return;
+            }
+            if (this._noA11yBar.size > 64)
+                this._noA11yBar.clear();
+            this._noA11yBar.set(pid, Date.now() + NO_A11Y_BAR_MS);
+        });
+        return source;
     }
 
     // AT-SPI access to the window's app (a11y.js): found by the app's pid, the
@@ -219,14 +265,18 @@ export class MenuBackend extends Signals.EventEmitter {
             const scope = await readCgroup(window.get_pid());
             return bus.findApp(pids, /\/app-[^/]+\.scope$/.test(scope ?? '') ? scope : null, readCgroup);
         };
+        const findWindow = async pid => {
+            const root = await app(pid);
+            // Its only frame stands for the window only if the app has one window.
+            const alone = global.display.list_all_windows()
+                .filter(w => w.get_pid() === window.get_pid() && !w.get_transient_for()).length === 1;
+            return root ? bus.findWindow(root, window.get_title(), alone) : null;
+        };
         return {
             available: async pid => (await app(pid) ? gtkVersion(pid) || gtkVersion(window.get_pid()) : 0),
+            window: () => findWindow(window.get_pid()),
             run: async (pid, target) => {
-                const root = await app(pid);
-                // Its only frame stands for the window only if the app has one window.
-                const alone = global.display.list_all_windows()
-                    .filter(w => w.get_pid() === window.get_pid() && !w.get_transient_for()).length === 1;
-                const win = root && await bus.findWindow(root, window.get_title(), alone);
+                const win = await findWindow(pid);
                 if (!win)
                     return false;
                 if (target.kind === 'menubar')
