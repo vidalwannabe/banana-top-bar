@@ -12,8 +12,10 @@ const KNOWN_KEY = 'status-known';
 const HIDDEN_KEY = 'status-hidden';
 const SHOWN_KEY = 'status-shown';
 const NAMES_KEY = 'status-names';
-// Our search button (src/status/widgets/search.js): new items go to its left.
-const SEARCH_ROLE = 'banana-search';
+// New items go just right of Now Playing (src/status/widgets/util.js DEFAULT_ORDER);
+// without it, just left of the next of our buttons.
+const NOW_PLAYING_ROLE = 'banana-now-playing';
+const ANCHORS = [NOW_PLAYING_ROLE, 'banana-user-switcher', 'banana-search'];
 const SHOWN_DELAY_MS = 500;
 const DRAG_THRESHOLD = 6;
 // Alt, since GNOME takes Super + click for moving windows; Super works where it gets here.
@@ -28,6 +30,20 @@ const STOCK_NAMES = {
     screenRecording: () => _('Screen Recording'),
     screenSharing: () => _('Screen Sharing'),
 };
+
+function anchorIn(list) {
+    return ANCHORS.find(r => list.includes(r)) ?? null;
+}
+
+// Puts `roles` into `list` (in place) where new items go; false without an anchor.
+function insertAtAnchor(list, roles) {
+    const anchor = anchorIn(list);
+    if (!anchor || !roles.length)
+        return false;
+    const at = list.indexOf(anchor) + (anchor === NOW_PLAYING_ROLE ? 1 : 0);
+    list.splice(at, 0, ...roles);
+    return true;
+}
 
 // Applies status-order and status-hidden to Main.panel's right box (statusArea items
 // only; other children keep their index). Alt + drag reorders, Alt + right click hides.
@@ -54,7 +70,8 @@ export class StatusOrder {
 
         this._connections.connect(this._box, 'child-added', (_b, actor) => this._onChildAdded(actor));
         this._connections.connect(this._box, 'child-removed', (_b, actor) => this._onChildRemoved(actor));
-        this._connections.connect(this._box, 'captured-event', (_b, event) => this._onCapturedEvent(event));
+        // Clutter sends events only to reactive actors; the box isn't, the panel is.
+        this._connections.connect(Main.panel, 'captured-event', (_p, event) => this._onCapturedEvent(event));
         // The Shell destroys the panel on shutdown while we are still enabled.
         this._connections.connect(this._box, 'destroy', () => {
             this._boxGone = true;
@@ -188,18 +205,14 @@ export class StatusOrder {
         const known = this._settings.get_strv(KNOWN_KEY);
         // On the first run every item is new: those keep their default places.
         const firstRun = known.length === 0;
-        const newcomers = [];
-        let changed = false;
+        // Items that show up later go just right of Now Playing, until the user moves them.
+        const newcomers = firstRun || !anchorIn(known) ? []
+            : items.map(i => i.role).filter(r => !known.includes(r) && !ANCHORS.includes(r));
+        let changed = newcomers.length > 0;
         items.forEach((item, i) => {
-            if (known.includes(item.role))
+            if (known.includes(item.role) || newcomers.includes(item.role))
                 return;
             changed = true;
-            // Items that show up later go just left of the search button, until the user moves them.
-            if (!firstRun && item.role !== SEARCH_ROLE && known.includes(SEARCH_ROLE)) {
-                known.splice(known.indexOf(SEARCH_ROLE), 0, item.role);
-                newcomers.push(item.role);
-                return;
-            }
             const next = items.slice(i + 1).find(n => known.includes(n.role));
             const prev = items.slice(0, i).reverse().find(p => known.includes(p.role));
             if (next)
@@ -209,10 +222,11 @@ export class StatusOrder {
             else
                 known.push(item.role);
         });
+        insertAtAnchor(known, newcomers);
         if (changed)
             this._settings.set_strv(KNOWN_KEY, known);
         if (newcomers.length)
-            this._placeBeforeSearch(known, newcomers);
+            this._placeNewcomers(known, newcomers);
 
         // User-ordered items take that order among their slots; others stay where placed.
         if (!this._drag) {
@@ -234,9 +248,9 @@ export class StatusOrder {
         this._queueShown();
     }
 
-    // Writes the whole shown order to status-order with `roles` just left of the search
-    // button; the bar only follows status-order. Same merge as the prefs list.
-    _placeBeforeSearch(known, roles) {
+    // Writes the whole shown order to status-order with `roles` just right of Now Playing;
+    // the bar only follows status-order. Same merge as the prefs list.
+    _placeNewcomers(known, roles) {
         const order = this._settings.get_strv(ORDER_KEY);
         const all = [...known, ...order.filter(r => !known.includes(r))];
         const slots = all.map((r, i) => (order.includes(r) ? i : -1)).filter(i => i >= 0);
@@ -246,7 +260,7 @@ export class StatusOrder {
             all[slot] = ordered[k];
         });
         const rest = all.filter(r => !roles.includes(r));
-        rest.splice(rest.indexOf(SEARCH_ROLE), 0, ...roles);
+        insertAtAnchor(rest, roles);
         if (rest.join('\n') !== order.join('\n'))
             this._settings.set_strv(ORDER_KEY, rest);
     }
@@ -435,7 +449,21 @@ export class StatusOrder {
             button,
             startX: x,
             moved: false,
-            grab: global.stage.grab(this._box),
+            grab: global.stage.grab(Main.panel),
+        };
+        // PopupMenuManager opens the menu of each button the pointer crosses
+        // (_changeMenu on ENTER), even with no menu open; no switching while dragging.
+        const manager = Main.panel.menuManager;
+        const own = Object.getOwnPropertyDescriptor(manager, '_changeMenu');
+        const stub = () => {};
+        manager._changeMenu = stub;
+        this._drag.restoreMenus = () => {
+            if (manager._changeMenu !== stub)
+                return;
+            if (own)
+                Object.defineProperty(manager, '_changeMenu', own);
+            else
+                delete manager._changeMenu;
         };
     }
 
@@ -474,6 +502,7 @@ export class StatusOrder {
         try {
             drag.grab?.dismiss();
         } catch {}
+        drag.restoreMenus?.();
         if (drag.moved) {
             drag.container.opacity = drag.opacity;
             drag.container.remove_style_class_name('banana-status-tray-dragging');
@@ -486,11 +515,11 @@ export class StatusOrder {
     _saveCurrentOrder() {
         const current = this._items().map(i => i.role);
         const present = new Set(current);
-        const order = this._settings.get_strv(ORDER_KEY);
-        current.filter(r => !order.includes(r)).forEach(r => order.push(r));
+        const saved = this._settings.get_strv(ORDER_KEY);
+        const order = [...saved, ...current.filter(r => !saved.includes(r))];
         let k = 0;
         const next = order.map(r => (present.has(r) ? current[k++] : r));
-        if (next.some((r, i) => r !== order[i]) || next.length !== order.length)
+        if (next.join('\n') !== saved.join('\n'))
             this._settings.set_strv(ORDER_KEY, next);
     }
 
