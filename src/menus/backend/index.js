@@ -1,5 +1,6 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
@@ -7,7 +8,7 @@ import {GtkMenuSource} from './gtkmenu.js';
 import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion} from './actions.js';
 import {sendAccel, dropKeyboard} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
-import {probeMenuInScope} from './probe.js';
+import {probeMenuInScope, pathForWindow} from './probe.js';
 import {A11yBus} from './a11y.js';
 
 // Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
@@ -264,38 +265,71 @@ export class MenuBackend extends Signals.EventEmitter {
     }
 
     // Looks twice (once later) for an unregistered menu in the app scope; see probe.js.
+    // Apps with a menu per window (Firefox): looks again when the scope's window
+    // count changes and gives each window its own path.
     _probedMenu(window, cgroup) {
         // GtkApplication windows export menus through GTK; nothing to find.
         if (!cgroup || window.gtk_unique_bus_name)
             return null;
+        const windows = this._scopeWindows(cgroup);
         const state = this._probes.get(cgroup);
-        if (state?.result)
-            return state.result;
+        if (state?.result) {
+            if (state.result.paths?.length !== windows.length && state.count !== windows.length)
+                this._runProbe(cgroup, state, windows.length);
+            const path = pathForWindow(state.result, windows, window);
+            return path ? {service: state.result.service, path} : null;
+        }
         if (state)
             return null;
-        const probe = {result: null, tries: 0};
+        const probe = {result: null, tries: 0, count: windows.length, running: false};
         this._probes.set(cgroup, probe);
-        const run = () => {
-            probe.tries++;
-            probeMenuInScope(cgroup, this._cancellable, this._pidCache).then(found => {
-                if (!this._enabled || this._probes.get(cgroup) !== probe)
-                    return;
-                if (found) {
-                    probe.result = found;
-                    this._forget(window, false);
-                    this.emit('menu-changed', window);
-                } else if (probe.tries < 2) {
-                    const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROBE_RETRY_MS, () => {
-                        this._probeTimers.delete(id);
-                        run();
-                        return GLib.SOURCE_REMOVE;
-                    });
-                    this._probeTimers.add(id);
-                }
-            }).catch(() => {});
-        };
-        run();
+        this._runProbe(cgroup, probe, windows.length);
         return null;
+    }
+
+    _runProbe(cgroup, probe, count) {
+        if (probe.running)
+            return;
+        probe.running = true;
+        probe.count = count;
+        probe.tries++;
+        probeMenuInScope(cgroup, this._cancellable, this._pidCache).then(found => {
+            probe.running = false;
+            if (!this._enabled || this._probes.get(cgroup) !== probe)
+                return;
+            const before = JSON.stringify(probe.result);
+            if (found)
+                probe.result = found;
+            if (found && JSON.stringify(found) !== before) {
+                for (const w of this._scopeWindows(cgroup)) {
+                    this._forget(w, false);
+                    this.emit('menu-changed', w);
+                }
+            }
+            // A new window's menu may appear a moment after the window: one more look.
+            const late = found && found.paths.length !== this._scopeWindows(cgroup).length &&
+                probe.lateFor !== count;
+            if (late)
+                probe.lateFor = count;
+            if (late || (!found && !probe.result && probe.tries < 2)) {
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, PROBE_RETRY_MS, () => {
+                    this._probeTimers.delete(id);
+                    this._runProbe(cgroup, probe, this._scopeWindows(cgroup).length);
+                    return GLib.SOURCE_REMOVE;
+                });
+                this._probeTimers.add(id);
+            }
+        }).catch(() => {
+            probe.running = false;
+        });
+    }
+
+    // The scope's normal top-level windows, oldest first.
+    _scopeWindows(cgroup) {
+        return global.display.list_all_windows()
+            .filter(w => this._cgroups.get(w) === cgroup && !w.get_transient_for() &&
+                w.get_window_type() === Meta.WindowType.NORMAL && !w.skip_taskbar)
+            .sort((a, b) => a.get_stable_sequence() - b.get_stable_sequence());
     }
 
     _track(window, entry) {
@@ -304,7 +338,14 @@ export class MenuBackend extends Signals.EventEmitter {
         const changed = () => this._refresh(window);
         for (const prop of GTK_PROPS)
             entry.ids.push(window.connect(`notify::${prop}`, changed));
-        entry.ids.push(window.connect('unmanaged', () => this._forget(window, true)));
+        entry.ids.push(window.connect('unmanaged', () => {
+            this._forget(window, true);
+            // Its menu path goes away: the scope's other windows look again.
+            const cgroup = this._cgroups.get(window);
+            const probe = cgroup && this._probes.get(cgroup);
+            if (probe?.result)
+                this._runProbe(cgroup, probe, this._scopeWindows(cgroup).filter(w => w !== window).length);
+        }));
     }
 
     _refresh(window) {

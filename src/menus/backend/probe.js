@@ -79,21 +79,37 @@ export async function probeMenuInScope(scope, cancellable, pidCache = new Map(),
     const candidates = owners.filter(([, pid]) => pids.has(pid)).map(([name]) => name)
         .slice(0, MAX_CANDIDATES);
 
-    // Qt uses /MenuBar/<n>, Firefox and Chromium /com/canonical/menu/<n>.
+    // Qt uses /MenuBar/<n>, Firefox and Chromium /com/canonical/menu/<n> (one per
+    // window, numbered in creation order): all of the first name that has any.
     for (const name of candidates) {
         for (const base of ['/MenuBar', '/com/canonical/menu']) {
             if (cancellable?.is_cancelled())
                 return null;
             const root = await introspect(connection, name, base, cancellable);
             const numbers = [...root.matchAll(/<node name="([0-9A-Fa-f]+)"/g)].map(m => m[1])
-                .slice(0, MAX_MENUBARS).reverse();
+                .slice(0, MAX_MENUBARS);
+            const paths = [];
             for (const n of numbers) {
-                const path = `${base}/${n}`;
-                const xml = await introspect(connection, name, path, cancellable);
+                const xml = await introspect(connection, name, `${base}/${n}`, cancellable);
                 if (xml.includes(`interface name="${MENU_IFACE}"`))
-                    return {service: name, path};
+                    paths.push(n);
+            }
+            if (paths.length) {
+                paths.sort((a, b) => parseInt(a, 16) - parseInt(b, 16));
+                const full = paths.map(n => `${base}/${n}`);
+                return {service: name, path: full[full.length - 1], paths: full};
             }
         }
     }
     return null;
+}
+
+// The menu of `window` among a scope's `windows` (sorted by creation): the
+// n-th window gets the n-th path when the counts agree, else the newest path.
+export function pathForWindow(found, windows, window) {
+    const paths = found?.paths ?? (found?.path ? [found.path] : []);
+    const i = windows.indexOf(window);
+    if (paths.length === windows.length && i >= 0)
+        return paths[i];
+    return paths[paths.length - 1] ?? null;
 }
