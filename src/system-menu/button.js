@@ -7,6 +7,7 @@ import Pango from 'gi://Pango';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.js';
@@ -110,15 +111,23 @@ class SystemMenuButton extends PanelMenu.Button {
         this._forceQuitItem.add_child(this._forceQuitAccel);
 
         separator();
+        // Session actions close the menu first, as GNOME's do: the lock screen
+        // and polkit dialogs need the grab the open menu holds.
+        const session = run => () => {
+            this.menu.close(BoxPointer.PopupAnimation.NONE);
+            run();
+        };
         this._powerItems = POWER_ACTIONS.map(([, getter, label, method]) => {
-            const item = add(label(), () => this._systemActions[method]());
+            const item = add(label(), session(method === 'activateSuspend'
+                ? () => this._module.power.suspend()
+                : () => this._systemActions[method]()));
             item._bananaGetter = getter;
             return item;
         });
 
         separator();
-        this._lockItem = add(_('Lock Screen'), () => this._systemActions.activateLockScreen());
-        this._logoutItem = add(_('Log Out…'), () => this._systemActions.activateLogout());
+        this._lockItem = add(_('Lock Screen'), session(() => this._systemActions.activateLockScreen()));
+        this._logoutItem = add(_('Log Out…'), session(() => this._systemActions.activateLogout()));
     }
 
     // Runs a menu action; a failing action must not break the menu.

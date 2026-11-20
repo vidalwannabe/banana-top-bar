@@ -7,6 +7,7 @@ import {SystemMenuButton} from './button.js';
 import {RecentItems} from './recentItems.js';
 import {AboutDialog} from './aboutDialog.js';
 import {ForceQuitDialog} from './forceQuitDialog.js';
+import {Power, SuspendDialog} from './power.js';
 
 const ROLE = 'banana-system-menu';
 const EXTRA_ID = 'system-menu';
@@ -21,6 +22,7 @@ export class SystemMenuModule extends BananaModule {
         this.recent = new RecentItems(this.log);
         this._extraButtons = new Set();
         this._dialogs = new Set();
+        this.power = new Power(this);
 
         this._hideActivities();
 
@@ -74,6 +76,7 @@ export class SystemMenuModule extends BananaModule {
 
         this.recent?.destroy();
         this.recent = null;
+        this.power = null;
         this.bananaIcon = null;
     }
 
@@ -124,12 +127,12 @@ export class SystemMenuModule extends BananaModule {
     }
 
     // Dialogs: one of each kind at a time.
-    _openDialog(Kind) {
+    _openDialog(Kind, ...args) {
         for (const dialog of this._dialogs) {
             if (dialog instanceof Kind)
                 return dialog;
         }
-        const dialog = new Kind(this);
+        const dialog = new Kind(this, ...args);
         this._dialogs.add(dialog);
         dialog.connect('destroy', () => this._dialogs?.delete(dialog));
         if (!dialog.open()) {
@@ -150,6 +153,11 @@ export class SystemMenuModule extends BananaModule {
 
     openAbout() {
         this._openDialog(AboutDialog);
+    }
+
+    openSuspendDialog(blockers) {
+        Main.overview.hide();
+        this._openDialog(SuspendDialog, blockers);
     }
 
     openForceQuit() {
