@@ -109,7 +109,11 @@ Where menus come from:
    `get_gtk_unique_bus_name()`, `get_gtk_application_object_path()`,
    `get_gtk_window_object_path()`, `get_gtk_app_menu_object_path()` →
    `org.gtk.Menus` + `org.gtk.Actions` (actions live on the app, window and
-   menubar paths with the `app.` / `win.` / `unity.` prefixes).
+   menubar paths with the `app.` / `win.` / `unity.` prefixes). GTK 3 exports
+   a menu bar for every GtkApplication window, empty until the app sets one:
+   the backend asks once (`isMenuEmpty`, one `Start`/`End`), and an empty menu
+   bar with no app menu falls through to the sources below (hamburger-only
+   GTK 3 apps). An empty answer is asked again on a later focus, after 10 s.
 2. `com.canonical.AppMenu.Registrar` served by the backend on the session bus
    (only when the name is free) → windows registered by X11 window id
    (`metaWindow.get_description()` gives `0x…` on XWayland) → `com.canonical.dbusmenu`.

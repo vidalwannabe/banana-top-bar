@@ -4,7 +4,7 @@ import Meta from 'gi://Meta';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
-import {GtkMenuSource} from './gtkmenu.js';
+import {GtkMenuSource, isMenuEmpty} from './gtkmenu.js';
 import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion, isApp} from './actions.js';
 import {sendAccel, dropKeyboard, waitForWindowFocus} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
@@ -35,6 +35,10 @@ const MAX_LIVE_SOURCES = 4;
 // How long a process without an accessible menu bar is left alone.
 const NO_A11Y_BAR_MS = 60000;
 const A11Y_RETRY_MS = 2000;
+// An empty exported GTK menu bar is looked at again on focus after this long
+// (an app may set its menu bar after its window shows).
+const EMPTY_RECHECK_MS = 10000;
+const MAX_MENUBAR_CHECKS = 64;
 
 const log = makeLogger('menu-backend');
 
@@ -74,6 +78,7 @@ export class MenuBackend extends Signals.EventEmitter {
         this._a11y = new A11yBus();
         this._noA11yBar = new Map(); // pid -> time until which it isn't walked again
         this._a11yRetried = new Set(); // pids looked at twice
+        this._menubars = new Map(); // 'bus path' -> {empty, checked, running}
         // Reads hamburger menus ahead, so switching apps shows them at once.
         this._createdId = global.display.connect('window-created', (_d, w) => {
             const id = GLib.timeout_add(GLib.PRIORITY_LOW, 1000, () => {
@@ -86,9 +91,12 @@ export class MenuBackend extends Signals.EventEmitter {
         global.display.list_all_windows().forEach(w => this._prefetch(w));
     }
 
+    // Also asks ahead whether an exported menu bar is empty, so the first focus
+    // shows the right menus.
     _prefetch(window) {
         try {
-            if (this._enabled && window.gtk_unique_bus_name && !window.gtk_menubar_object_path)
+            if (this._enabled && window.gtk_unique_bus_name &&
+                (!window.gtk_menubar_object_path || this._checkMenubar(window)))
                 prefetchForBus(window.gtk_unique_bus_name, window.gtk_application_id || null,
                     undefined, window.get_pid());
         } catch {}
@@ -157,7 +165,8 @@ export class MenuBackend extends Signals.EventEmitter {
         try {
             const menubar = window.gtk_menubar_object_path;
             const bus = window.gtk_unique_bus_name;
-            if (menubar && bus)
+            // An empty one (hamburger-only GTK 3 apps) falls through to the others.
+            if (menubar && bus && !this._checkMenubar(window))
                 return `gtk:${bus}:${menubar}:${window.gtk_app_menu_object_path ?? ''}`;
             const entry = this._registrarEntry(window);
             if (entry)
@@ -179,7 +188,8 @@ export class MenuBackend extends Signals.EventEmitter {
 
     _create(window) {
         try {
-            if (window.gtk_menubar_object_path && window.gtk_unique_bus_name) {
+            if (window.gtk_menubar_object_path && window.gtk_unique_bus_name &&
+                !this._menubarState(window)?.empty) {
                 return new GtkMenuSource({
                     busName: window.gtk_unique_bus_name,
                     menubarPath: window.gtk_menubar_object_path,
@@ -218,6 +228,58 @@ export class MenuBackend extends Signals.EventEmitter {
             log.error('creating a menu source failed:', e);
         }
         return null;
+    }
+
+    _menubarState(window) {
+        return this._menubars.get(`${window.gtk_unique_bus_name} ${window.gtk_menubar_object_path}`);
+    }
+
+    // Whether the window's exported GTK menu bar (and GTK 3 app menu) is known to
+    // be empty; not yet known counts as not empty. Asks the app once, and again
+    // on a later focus for an empty one; windows whose answer changes are
+    // looked at again.
+    _checkMenubar(window) {
+        const bus = window.gtk_unique_bus_name;
+        const path = window.gtk_menubar_object_path;
+        const appMenu = window.gtk_app_menu_object_path || null;
+        const id = `${bus} ${path}`;
+        let state = this._menubars.get(id);
+        if (state?.running || (state && !(state.empty && Date.now() - state.checked > EMPTY_RECHECK_MS)))
+            return state.empty;
+        if (!state) {
+            if (this._menubars.size >= MAX_MENUBAR_CHECKS)
+                this._menubars.delete(this._menubars.keys().next().value);
+            state = {empty: false, checked: 0, running: false};
+            this._menubars.set(id, state);
+        }
+        state.running = true;
+        const check = p => (p ? isMenuEmpty(Gio.DBus.session, bus, p, this._cancellable) : Promise.resolve(true));
+        Promise.all([check(path), check(appMenu)]).then(([bar, app]) => {
+            state.running = false;
+            state.checked = Date.now();
+            if (!this._enabled || this._menubars.get(id) !== state)
+                return;
+            // No answer: asked again on the next look.
+            if (bar === null || app === null) {
+                this._menubars.delete(id);
+                return;
+            }
+            const empty = bar && app;
+            if (empty === state.empty)
+                return;
+            state.empty = empty;
+            for (const w of global.display.list_all_windows()) {
+                if (w.gtk_unique_bus_name !== bus || w.gtk_menubar_object_path !== path)
+                    continue;
+                this._prefetch(w);
+                this._forget(w, false);
+                this.emit('menu-changed', w);
+            }
+        }).catch(e => {
+            state.running = false;
+            log.error('checking a GTK menu bar failed:', e);
+        });
+        return state.empty;
     }
 
     // A menu bar read over AT-SPI; a process without one is not walked again for a while.
