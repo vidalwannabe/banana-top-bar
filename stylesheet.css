@@ -283,8 +283,20 @@
 .banana-status-widgets-now-playing-title {
   padding-left: 6px;
 }
+.banana-status-widgets-now-playing-info {
+  spacing: 12px;
+}
+.banana-status-widgets-now-playing-art {
+  width: 48px;
+  height: 48px;
+  border-radius: 6px;
+  background-size: cover;
+}
 .banana-status-widgets-now-playing-track {
   font-weight: bold;
+}
+.banana-status-widgets-now-playing-artist {
+  padding-top: 2px;
 }
 .banana-status-widgets-now-playing-controls {
   spacing: 12px;

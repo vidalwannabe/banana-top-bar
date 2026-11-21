@@ -30,6 +30,7 @@ class Player {
         this.status = 'Stopped';
         this.title = '';
         this.artist = '';
+        this.artUrl = '';
         this._onChange = onChange;
         this._cancellable = new Gio.Cancellable();
         this._signalId = Gio.DBus.session.signal_subscribe(busName, PROPS_IFACE,
@@ -80,6 +81,7 @@ class Player {
             this.title = String(get('xesam:title') ?? '');
             const artist = get('xesam:artist');
             this.artist = Array.isArray(artist) ? artist.join(', ') : String(artist ?? '');
+            this.artUrl = String(get('mpris:artUrl') ?? '');
         }
         this._onChange();
     }
@@ -222,16 +224,24 @@ export class NowPlayingWidget extends Widget {
         const player = this._current();
         if (!player)
             return;
-        // Title and artist open the player.
-        const title = new PopupMenu.PopupMenuItem(player.title);
-        title.label.add_style_class_name(`${CSS_PREFIX}-now-playing-track`);
-        title.connect('activate', () => player.raise());
-        menu.addMenuItem(title);
-        if (player.artist) {
-            const artist = new PopupMenu.PopupMenuItem(player.artist);
-            artist.connect('activate', () => player.raise());
-            menu.addMenuItem(artist);
+        // One block with the art, title and artist; it opens the player.
+        const track = new PopupMenu.PopupBaseMenuItem({style_class: `${CSS_PREFIX}-now-playing-info`});
+        // A CSS background, not an St.Icon: St clips it to the rounded corners.
+        if (player.artUrl) {
+            track.add_child(new St.Widget({
+                y_align: Clutter.ActorAlign.CENTER,
+                style_class: `${CSS_PREFIX}-now-playing-art`,
+                style: `background-image: url("${player.artUrl.replaceAll('"', '%22')}");`,
+            }));
         }
+        const text = new St.BoxLayout({vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        text.add_child(new St.Label({text: player.title, style_class: `${CSS_PREFIX}-now-playing-track`}));
+        if (player.artist)
+            text.add_child(new St.Label({text: player.artist, style_class: `${CSS_PREFIX}-now-playing-artist`}));
+        track.add_child(text);
+        track.label_actor = text.get_first_child();
+        track.connect('activate', () => player.raise());
+        menu.addMenuItem(track);
 
         const controls = new PopupMenu.PopupBaseMenuItem({reactive: false, can_focus: false});
         const row = new St.BoxLayout({x_expand: true, x_align: Clutter.ActorAlign.CENTER,
