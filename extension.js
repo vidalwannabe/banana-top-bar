@@ -6,6 +6,7 @@ import {makeLogger} from './src/shared/log.js';
 import {AutohideModule} from './src/appearance/autohide.js';
 import {TransparencyModule} from './src/appearance/transparency.js';
 import {WindowColorModule} from './src/appearance/windowColor.js';
+import {HoverContrastModule} from './src/appearance/hoverContrast.js';
 import {DisplaysModule} from './src/displays/index.js';
 import {SystemMenuModule} from './src/system-menu/index.js';
 import {GlobalMenuModule} from './src/menus/ui/index.js';
@@ -20,6 +21,7 @@ const MODULES = [
     ['status-tray', StatusTrayModule],
     ['transparency', TransparencyModule],
     ['window-color', WindowColorModule],
+    ['hover-contrast', HoverContrastModule],
     ['autohide', AutohideModule],
     ['multi-monitor', DisplaysModule],
 ];
