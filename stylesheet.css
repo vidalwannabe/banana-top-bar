@@ -7,6 +7,213 @@
 /* Secondary bars are named 'panel' and copy Main.panel's classes, so #panel rules
    apply; .banana-displays-bar targets only them. */
 
+/* ---- hover-contrast.css ---- */
+/* The hover contrast module (src/appearance/hoverContrast.js): while the bar
+   is transparent, hovered and pressed buttons get light or dark text and icons
+   for the theme's fill over the wallpaper. A class per state on #panel says
+   which; the -secondary- classes (while a maximized window colors the primary
+   bar) match only the other monitors' bars. Recording and screen sharing
+   indicators keep white text on their own color. */
+
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:hover,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:hover StIcon,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:hover StLabel,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:focus,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:focus StIcon,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button:focus StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:focus,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:focus StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button:focus StLabel {
+  color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button#panelActivities:hover .workspace-dot,
+#panel.banana-top-bar.banana-transparency-hover-light .panel-button#panelActivities:focus .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button#panelActivities:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-light .panel-button#panelActivities:focus .workspace-dot {
+  background-color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:hover,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:hover StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:hover StLabel,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:focus,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:focus StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button:focus StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:focus,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:focus StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button:focus StLabel {
+  color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button#panelActivities:hover .workspace-dot,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button#panelActivities:focus .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button#panelActivities:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button#panelActivities:focus .workspace-dot {
+  background-color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:hover,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:hover StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:hover StLabel,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:focus,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:focus StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-recording-indicator:focus StLabel,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:hover,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:hover StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:hover StLabel,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:focus,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:focus StIcon,
+#panel.banana-top-bar.banana-transparency-hover-dark .panel-button.screen-sharing-indicator:focus StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:focus,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:focus StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-recording-indicator:focus StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:focus,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:focus StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-hover-dark .panel-button.screen-sharing-indicator:focus StLabel {
+  color: #fafafb;
+}
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:active,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:active StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:active StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:checked,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:checked StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button:checked StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:active,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:active StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:active StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:checked,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:checked StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button:checked StLabel {
+  color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button#panelActivities:active .workspace-dot,
+#panel.banana-top-bar.banana-transparency-pressed-light .panel-button#panelActivities:checked .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button#panelActivities:active .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-light .panel-button#panelActivities:checked .workspace-dot {
+  background-color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:active,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:active StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:active StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:checked,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:checked StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button:checked StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:active,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:active StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:active StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:checked,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:checked StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button:checked StLabel {
+  color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button#panelActivities:active .workspace-dot,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button#panelActivities:checked .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button#panelActivities:active .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button#panelActivities:checked .workspace-dot {
+  background-color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:active,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:active StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:active StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:checked,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:checked StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-recording-indicator:checked StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:active,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:active StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:active StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:checked,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:checked StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-dark .panel-button.screen-sharing-indicator:checked StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:active,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:active StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:active StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:checked,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:checked StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-recording-indicator:checked StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:active,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:active StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:active StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:checked,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:checked StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-dark .panel-button.screen-sharing-indicator:checked StLabel {
+  color: #fafafb;
+}
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:active:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:active:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:active:hover StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:checked:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:checked:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button:checked:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:active:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:active:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:active:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:checked:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:checked:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button:checked:hover StLabel {
+  color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button#panelActivities:active:hover .workspace-dot,
+#panel.banana-top-bar.banana-transparency-pressed-hover-light .panel-button#panelActivities:checked:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button#panelActivities:active:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-light .panel-button#panelActivities:checked:hover .workspace-dot {
+  background-color: #ffffff;
+}
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:active:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:active:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:active:hover StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:checked:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:checked:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button:checked:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:active:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:active:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:active:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:checked:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:checked:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button:checked:hover StLabel {
+  color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button#panelActivities:active:hover .workspace-dot,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button#panelActivities:checked:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button#panelActivities:active:hover .workspace-dot,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button#panelActivities:checked:hover .workspace-dot {
+  background-color: #222226;
+}
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover StLabel,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover StIcon,
+#panel.banana-top-bar.banana-transparency-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:active:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-recording-indicator:checked:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:active:hover StLabel,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover StIcon,
+#panel.banana-top-bar.banana-displays-bar.banana-transparency-secondary-pressed-hover-dark .panel-button.screen-sharing-indicator:checked:hover StLabel {
+  color: #fafafb;
+}
+
 /* ---- menu-ui.css ---- */
 /* Global menu bar (src/menus/ui). */
 #panel.banana-top-bar .banana-menu-ui-button {

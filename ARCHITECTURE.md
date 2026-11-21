@@ -16,6 +16,7 @@ src/shared/               helpers every module may use (owner: core)
   log.js                  makeLogger(tag)
 src/appearance/autohide.js  auto-hide and reveal (owner: appearance)
 src/appearance/transparency.js  optional transparent bar with text for the wallpaper (owner: appearance)
+src/appearance/hoverContrast.js  light or dark text on hovered and pressed buttons of the transparent bar (owner: appearance)
 src/appearance/windowColor.js  optional bar color from a maximized window's header bar (owner: appearance)
   windowWatcher.js, colorSampler.js  maximized window on the primary monitor; screen color reads
 src/displays/             a bar on every monitor, dimming (owner: displays)

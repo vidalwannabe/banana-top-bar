@@ -1,3 +1,4 @@
+import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {BananaModule} from '../shared/module.js';
 import {WallpaperBrightness} from './wallpaper.js';
@@ -8,6 +9,19 @@ const CLASS_TEXT = {
     light: 'banana-transparency-text-light',
     dark: 'banana-transparency-text-dark',
 };
+
+// Color {r, g, b} of the wallpaper under the bar while the bar is clear, else
+// null; emits 'changed'. The hover contrast module blends button fills over it.
+export const transparencyState = new Signals.EventEmitter();
+transparencyState.color = null;
+
+function setStateColor(color) {
+    const key = c => (c ? `${c.r},${c.g},${c.b}` : '');
+    if (key(color) === key(transparencyState.color))
+        return;
+    transparencyState.color = color ? {r: color.r, g: color.g, b: color.b} : null;
+    transparencyState.emit('changed');
+}
 
 // While 'transparent-bar' is on: no bar background, and light or dark text and
 // icons for the wallpaper under the bar. Everything else (pressed buttons,
@@ -26,6 +40,7 @@ export class TransparencyModule extends BananaModule {
         super.disable();
         this._stopWallpaper();
         this._setClasses(false, null);
+        setStateColor(null);
     }
 
     _sync() {
@@ -50,6 +65,7 @@ export class TransparencyModule extends BananaModule {
         const on = Boolean(this._wallpaper) && !Main.overview.visible;
         const light = this._wallpaper?.isLight ?? null;
         this._setClasses(on, on && light !== null ? (light ? 'dark' : 'light') : null);
+        setStateColor(on ? this._wallpaper.color : null);
     }
 
     _setClasses(clear, text) {
