@@ -13,6 +13,8 @@ const EAGER_DEPTH = 2;
 const LOAD_TIMEOUT_MS = 500;
 // Wait for an app to refill a menu after its submenu-action turned true.
 const SUBMENU_ACTION_TIMEOUT_MS = 200;
+// How long isMenuEmpty() waits for the app's reply.
+const EMPTY_CHECK_TIMEOUT_MS = 1000;
 
 const log = makeLogger('menu-backend');
 
@@ -304,6 +306,44 @@ export class GtkMenuSource extends MenuSource {
             item.toggled = state.get_boolean();
         }
     }
+}
+
+// Whether an exported GTK menu has no items: true, false, or null when it can't
+// tell (no such export, no reply). GTK 3 exports a menu bar for every
+// GtkApplication window and fills it only once the app sets one, so
+// hamburger-only apps leave theirs empty. One Start/End on group 0 (the menu
+// and its sections; the reply leaves out empty menus, and a section in another
+// group counts as items).
+export async function isMenuEmpty(connection, busName, path, cancellable = null) {
+    if (!Gio.dbus_is_name(busName ?? '') || !isPath(path))
+        return null;
+    const call = method => new Promise((resolve, reject) => {
+        connection.call(busName, path, 'org.gtk.Menus', method, new GLib.Variant('(au)', [[0]]),
+            null, Gio.DBusCallFlags.NONE, EMPTY_CHECK_TIMEOUT_MS, cancellable, (c, res) => {
+                try {
+                    resolve(c.call_finish(res));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+    });
+    let menus;
+    try {
+        const reply = await call('Start');
+        menus = new Map(reply.deepUnpack()[0].map(([group, menu, items]) => [`${group}:${menu}`, items]));
+    } catch {
+        return null;
+    }
+    call('End').catch(() => {});
+    const hasItems = (key, depth) => (menus.get(key) ?? []).some(entry => {
+        const section = entry[':section'];
+        if (!section)
+            return true;
+        const [group, menu] = section.deepUnpack();
+        const target = `${group}:${menu}`;
+        return group !== 0 || (depth < MAX_SECTION_DEPTH && hasItems(target, depth + 1));
+    });
+    return !hasItems('0:0', 0);
 }
 
 function isPath(path) {

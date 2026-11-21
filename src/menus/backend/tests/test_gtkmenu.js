@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import {GtkMenuSource} from '../gtkmenu.js';
+import {GtkMenuSource, isMenuEmpty} from '../gtkmenu.js';
 import {assert, assertEqual, labels, newSessionConnection, nextSignal, sleep, until} from './helpers.js';
 
 const APP_PATH = '/org/banana/test/GtkApp';
@@ -200,5 +200,34 @@ export const tests = {
         assertEqual(await pending, false, 'destroy resolves pending aboutToShow');
         source.destroy();
         assert(source.getRoot().length === 0);
+    },
+
+    // GTK 3 exports an empty menu bar for hamburger-only apps: not a menu bar.
+    async emptyMenuExports() {
+        const connection = newSessionConnection();
+        const bus = connection.get_unique_name();
+        const empty = new Gio.Menu();
+        const hollow = new Gio.Menu();
+        hollow.append_section(null, new Gio.Menu());
+        const filled = new Gio.Menu();
+        const section = new Gio.Menu();
+        section.append('Open', 'app.open');
+        filled.append_section(null, section);
+        const ids = [
+            connection.export_menu_model('/t/empty', empty),
+            connection.export_menu_model('/t/hollow', hollow),
+            connection.export_menu_model('/t/filled', filled),
+        ];
+        try {
+            const session = Gio.DBus.session;
+            assertEqual(await isMenuEmpty(session, bus, '/t/empty'), true, 'no items');
+            assertEqual(await isMenuEmpty(session, bus, '/t/hollow'), true, 'only empty sections');
+            assertEqual(await isMenuEmpty(session, bus, '/t/filled'), false, 'an item in a section');
+            assertEqual(await isMenuEmpty(session, bus, '/t/none'), null, 'no such export');
+            assertEqual(await isMenuEmpty(session, '', '/t/empty'), null, 'bad name');
+        } finally {
+            ids.forEach(id => connection.unexport_menu_model(id));
+            connection.close_sync(null);
+        }
     },
 };
