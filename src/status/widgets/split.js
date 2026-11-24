@@ -19,17 +19,24 @@ const findToggle = (indicator, className) =>
     (indicator?.quickSettingsItems ?? []).find(t => t?.constructor?.name === className) ?? null;
 
 // `indicator(qs)`: GNOME's indicator actor; `toggle(qs)`: the toggle the menu mirrors.
+// `stateIcon(toggle)`: the icon shown while GNOME's indicator shows none (GNOME hides
+// Wi-Fi when disconnected and Bluetooth when no device is connected); with it the
+// button never hides.
 const SPECS = [
     {
         name: 'wifi', title: () => _('Wi-Fi'),
         indicator: qs => qs._network,
         toggle: qs => findToggle(qs._network, 'NMWirelessToggle'),
+        // GNOME hides the toggle when there is no Wi-Fi device or networking is off;
+        // its icon then is stale.
+        stateIcon: toggle => (toggle?.visible && toggle.icon_name) || 'network-wireless-offline-symbolic',
         panel: 'gnome-wifi-panel.desktop', settingsLabel: () => _('Wi-Fi Settings…'),
     },
     {
         name: 'bluetooth', title: () => _('Bluetooth'),
         indicator: qs => qs._bluetooth,
         toggle: qs => findToggle(qs._bluetooth, 'BluetoothToggle'),
+        stateIcon: toggle => toggle?.icon_name || 'bluetooth-disabled-symbolic',
         panel: 'gnome-bluetooth-panel.desktop', settingsLabel: () => _('Bluetooth Settings…'),
     },
     {
@@ -88,10 +95,20 @@ class SplitIcon {
     _build() {
         const spec = this._spec;
         this.button.box.add_child(this._indicator);
-        // Shown only while GNOME shows the indicator and the user wants it.
         this._watch(this._indicator, 'notify::visible', () => this._syncVisible());
+        if (spec.stateIcon) {
+            // Our own icon next to GNOME's, for when GNOME's shows nothing.
+            this._stateIcon = new St.Icon({style_class: 'system-status-icon'});
+            this.button.box.add_child(this._stateIcon);
+            for (const child of this._indicator.get_children())
+                this._watch(child, 'notify::visible', () => this._syncVisible());
+            this._toggle = spec.toggle?.(this._qs) ?? null;
+            if (this._toggle) {
+                this._watch(this._toggle, 'notify::icon-name', () => this._syncVisible());
+                this._watch(this._toggle, 'notify::visible', () => this._syncVisible());
+            }
+        }
         this._syncVisible();
-
 
         this.button.menu.connect('open-state-changed', (_m, open) => {
             if (open)
@@ -106,7 +123,18 @@ class SplitIcon {
     }
 
     _syncVisible() {
-        this.button.visible = this._indicator.visible;
+        if (!this._stateIcon) {
+            // Shown only while GNOME shows the indicator.
+            this.button.visible = this._indicator.visible;
+            return;
+        }
+        // Always shown: GNOME's icons when it shows any, else ours. GNOME can leave
+        // its indicator visible with every icon hidden (an empty button).
+        const stock = this._indicator.visible &&
+            this._indicator.get_children().some(c => c.visible);
+        this._stateIcon.icon_name = this._spec.stateIcon(this._toggle);
+        this._stateIcon.visible = !stock;
+        this.button.visible = true;
     }
 
     refreshVisible() {
@@ -143,11 +171,12 @@ class SplitIcon {
             }
         }
 
-        // Wi-Fi networks: listed right here (falls back to Quick Settings if GNOME's
-        // internals change). Bluetooth devices: opens GNOME's own list in Quick Settings.
-        if (spec.name === 'wifi' && toggle && this._addNetworks(menu, toggle)) {
-            // listed
-        } else if (toggle?.menu && !spec.percentage) {
+        // Wi-Fi networks and Bluetooth devices: listed right here (falls back to
+        // opening GNOME's own list in Quick Settings if GNOME's internals change).
+        const listed = toggle &&
+            ((spec.name === 'wifi' && this._addNetworks(menu, toggle)) ||
+             (spec.name === 'bluetooth' && this._addDevices(menu, toggle)));
+        if (!listed && toggle?.menu && !spec.percentage) {
             const more = new PopupMenu.PopupMenuItem(spec.name === 'wifi' ? _('Networks…') : _('Devices…'));
             more.connect('activate', () => this._openToggleMenu(toggle));
             menu.addMenuItem(more);
@@ -300,6 +329,131 @@ class SplitIcon {
         return item;
     }
 
+    // GNOME's Bluetooth client (BtClient), or null when the internals we rely on
+    // are missing.
+    _btClient(toggle) {
+        const client = toggle._client;
+        return typeof client?.getDevices === 'function' &&
+            typeof client.toggleDevice === 'function' &&
+            typeof client.connectObject === 'function' ? client : null;
+    }
+
+    // The paired devices GNOME's Bluetooth toggle lists, connected first; picking
+    // one connects it, or disconnects it when connected. Returns false when it
+    // can't, so the caller offers Quick Settings instead.
+    _addDevices(menu, toggle) {
+        const client = this._btClient(toggle);
+        if (!client)
+            return false;
+        // Device path -> true while connecting, false while disconnecting.
+        this._btPending ??= new Map();
+
+        // Filled again when Bluetooth goes on or off with the menu open.
+        const section = new PopupMenu.PopupMenuSection();
+        menu.addMenuItem(section);
+        const fill = () => {
+            section.removeAll();
+            // Off: nothing to pick (GNOME lists nothing either).
+            if (!client.active)
+                return;
+            section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Devices')));
+            const devices = [...client.getDevices()]
+                .filter(d => d.connectable)
+                .sort((a, b) => (b.connected - a.connected) ||
+                    (a.alias ?? '').localeCompare(b.alias ?? ''));
+            for (const device of devices)
+                section.addMenuItem(this._deviceItem(client, device));
+            if (devices.length === 0) {
+                section.addMenuItem(new PopupMenu.PopupMenuItem(_('No paired devices'),
+                    {reactive: false, can_focus: false}));
+            }
+        };
+        fill();
+        // Built at startup too, with the menu closed: follow changes only once it opens.
+        if (this.button.menu.isOpen)
+            this._followDevices(section, client, fill);
+        return true;
+    }
+
+    // While the menu is open: rebuild the list as devices come, go, connect and
+    // disconnect, and when Bluetooth goes on or off.
+    _followDevices(section, client, fill) {
+        let pending = 0;
+        const refill = () => {
+            if (pending)
+                return;
+            pending = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                pending = 0;
+                if (this.button?.menu.isOpen)
+                    fill();
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        client.connectObject(
+            'devices-changed', refill,
+            'notify::active', refill,
+            section);
+        this._refillDevices = refill;
+
+        let stopped = false;
+        const stop = () => {
+            if (stopped)
+                return;
+            stopped = true;
+            client.disconnectObject(section);
+            this.button?.menu.disconnect(closeId);
+            if (pending)
+                GLib.source_remove(pending);
+            pending = 0;
+            if (this._refillDevices === refill)
+                this._refillDevices = null;
+            if (this._stopDevices === stop)
+                this._stopDevices = null;
+        };
+        const closeId = this.button.menu.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                stop();
+        });
+        section.connect('destroy', stop);
+        this._stopDevices = stop;
+    }
+
+    // One device: its icon, name, a check when connected, and what it is doing.
+    _deviceItem(client, device) {
+        const path = device.get_object_path();
+        const item = new PopupMenu.PopupBaseMenuItem({style_class: 'bt-device-item'});
+        item.add_child(new St.Icon({
+            icon_name: device.icon || 'bluetooth-active-symbolic',
+            style_class: 'popup-menu-icon',
+        }));
+        item.add_child(new St.Label({
+            text: device.alias || device.name || '',
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        const busy = this._btPending.get(path);
+        if (busy !== undefined) {
+            item.add_child(new St.Label({
+                text: busy ? _('Connecting…') : _('Disconnecting…'),
+                style_class: 'device-subtitle', // GNOME's dimmed text
+                y_align: Clutter.ActorAlign.CENTER,
+            }));
+        }
+        item.setOrnament(device.connected ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        item.connect('activate', () => {
+            if (!this._btPending || this._btPending.has(path))
+                return;
+            this._btPending.set(path, !device.connected);
+            this._refillDevices?.();
+            // toggleDevice logs its own errors.
+            client.toggleDevice(device).catch(e => this._widget.log.error(e)).finally(() => {
+                this._btPending?.delete(path);
+                this._refillDevices?.();
+            });
+        });
+        return item;
+    }
+
     _openToggleMenu(toggle) {
         const qs = Main.panel.statusArea.quickSettings;
         this.button.menu.close();
@@ -415,6 +569,8 @@ class SplitIcon {
         if (!this.button)
             return;
         this._stopNetworks?.();
+        this._stopDevices?.();
+        this._btPending = null;
         for (const [object, id] of this._ids) {
             try {
                 object.disconnect(id);
