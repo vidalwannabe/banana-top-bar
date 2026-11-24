@@ -113,7 +113,10 @@ Where menus come from:
    a menu bar for every GtkApplication window, empty until the app sets one:
    the backend asks once (`isMenuEmpty`, one `Start`/`End`), and an empty menu
    bar with no app menu falls through to the sources below (hamburger-only
-   GTK 3 apps). An empty answer is asked again on a later focus, after 10 s.
+   GTK 3 apps). An empty menu bar is watched (one held `Start`, `watchMenu`)
+   and asked again when the app sends `Changed`, since apps also fill a menu
+   bar after exporting it (LibreOffice once its document loads); it is also
+   asked again on a later focus, after 10 s.
 2. `com.canonical.AppMenu.Registrar` served by the backend on the session bus
    (only when the name is free) → windows registered by X11 window id
    (`metaWindow.get_description()` gives `0x…` on XWayland) → `com.canonical.dbusmenu`.

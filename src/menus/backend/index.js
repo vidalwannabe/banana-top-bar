@@ -4,7 +4,7 @@ import Meta from 'gi://Meta';
 import * as Signals from 'resource:///org/gnome/shell/misc/signals.js';
 import {makeLogger} from '../../shared/log.js';
 import {DBusMenuSource} from './dbusmenu.js';
-import {GtkMenuSource, isMenuEmpty} from './gtkmenu.js';
+import {GtkMenuSource, isMenuEmpty, watchMenu} from './gtkmenu.js';
 import {ActionsMenuSource, prefetchForBus, isGtkProcess, gtkVersion, isApp} from './actions.js';
 import {sendAccel, dropKeyboard, waitForWindowFocus} from './keys.js';
 import {Registrar, readCgroup} from './registrar.js';
@@ -118,6 +118,8 @@ export class MenuBackend extends Signals.EventEmitter {
         this._registrar.disconnect(this._registrarPidId);
         this._registrar.stop();
         this._registrar = null;
+        for (const id of [...this._menubars.keys()])
+            this._dropMenubar(id);
         this._a11y.destroy();
         this._a11y = null;
         dropKeyboard();
@@ -235,24 +237,35 @@ export class MenuBackend extends Signals.EventEmitter {
     }
 
     // Whether the window's exported GTK menu bar (and GTK 3 app menu) is known to
-    // be empty; not yet known counts as not empty. Asks the app once, and again
-    // on a later focus for an empty one; windows whose answer changes are
-    // looked at again.
+    // be empty; not yet known counts as not empty. Asks the app once; an empty
+    // one is watched (apps fill it after exporting it) and asked again when it
+    // changes, or on a later focus. Windows whose answer changes are looked at again.
     _checkMenubar(window) {
         const bus = window.gtk_unique_bus_name;
         const path = window.gtk_menubar_object_path;
-        const appMenu = window.gtk_app_menu_object_path || null;
         const id = `${bus} ${path}`;
         let state = this._menubars.get(id);
         if (state?.running || (state && !(state.empty && Date.now() - state.checked > EMPTY_RECHECK_MS)))
             return state.empty;
         if (!state) {
             if (this._menubars.size >= MAX_MENUBAR_CHECKS)
-                this._menubars.delete(this._menubars.keys().next().value);
-            state = {empty: false, checked: 0, running: false};
+                this._dropMenubar(this._menubars.keys().next().value);
+            state = {bus, path, appMenu: window.gtk_app_menu_object_path || null,
+                empty: false, checked: 0, running: false, again: false, unwatch: null};
             this._menubars.set(id, state);
         }
+        this._askMenubar(id, state);
+        return state.empty;
+    }
+
+    _askMenubar(id, state) {
+        if (state.running) {
+            state.again = true;
+            return;
+        }
         state.running = true;
+        state.again = false;
+        const {bus, path, appMenu} = state;
         const check = p => (p ? isMenuEmpty(Gio.DBus.session, bus, p, this._cancellable) : Promise.resolve(true));
         Promise.all([check(path), check(appMenu)]).then(([bar, app]) => {
             state.running = false;
@@ -261,10 +274,20 @@ export class MenuBackend extends Signals.EventEmitter {
                 return;
             // No answer: asked again on the next look.
             if (bar === null || app === null) {
-                this._menubars.delete(id);
+                this._dropMenubar(id);
                 return;
             }
             const empty = bar && app;
+            if (empty && !state.unwatch) {
+                const stops = [path, appMenu].filter(Boolean).map(p =>
+                    watchMenu(Gio.DBus.session, bus, p, () => this._askMenubar(id, state)));
+                state.unwatch = () => stops.forEach(stop => stop());
+            } else if (!empty) {
+                state.unwatch?.();
+                state.unwatch = null;
+            }
+            if (state.again)
+                this._askMenubar(id, state);
             if (empty === state.empty)
                 return;
             state.empty = empty;
@@ -279,7 +302,11 @@ export class MenuBackend extends Signals.EventEmitter {
             state.running = false;
             log.error('checking a GTK menu bar failed:', e);
         });
-        return state.empty;
+    }
+
+    _dropMenubar(id) {
+        this._menubars.get(id)?.unwatch?.();
+        this._menubars.delete(id);
     }
 
     // A menu bar read over AT-SPI; a process without one is not walked again for a while.
