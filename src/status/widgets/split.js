@@ -20,16 +20,29 @@ const findToggle = (indicator, className) =>
 
 // `indicator(qs)`: GNOME's indicator actor; `toggle(qs)`: the toggle the menu mirrors.
 // `stateIcon(toggle)`: the icon shown while GNOME's indicator shows none (GNOME hides
-// Wi-Fi when disconnected and Bluetooth when no device is connected); with it the
-// button never hides.
+// Wi-Fi when disconnected and Bluetooth when no device is connected), as long as the
+// computer has the hardware: `present(toggle)` says so (null: unknown yet), and
+// `presenceSource(toggle)` emits `presenceSignals` when that may change.
 const SPECS = [
     {
         name: 'wifi', title: () => _('Wi-Fi'),
         indicator: qs => qs._network,
         toggle: qs => findToggle(qs._network, 'NMWirelessToggle'),
-        // GNOME hides the toggle when there is no Wi-Fi device or networking is off;
-        // its icon then is stale.
+        // GNOME hides the toggle when networking is off; its icon then is stale.
         stateIcon: toggle => (toggle?.visible && toggle.icon_name) || 'network-wireless-offline-symbolic',
+        // A Wi-Fi card NetworkManager knows (on, off or blocked). GNOME's client
+        // arrives a moment after the indicator.
+        present: toggle => {
+            const client = toggle?._client;
+            if (typeof client?.get_devices !== 'function')
+                return null;
+            if (!client.nm_running)
+                return false;
+            const wifi = toggle._deviceType ?? 2; // NM.DeviceType.WIFI
+            return client.get_devices().some(d => d.get_device_type() === wifi);
+        },
+        presenceSource: toggle => toggle?._client ?? null,
+        presenceSignals: ['device-added', 'device-removed', 'notify::nm-running'],
         panel: 'gnome-wifi-panel.desktop', settingsLabel: () => _('Wi-Fi Settings…'),
     },
     {
@@ -37,6 +50,15 @@ const SPECS = [
         indicator: qs => qs._bluetooth,
         toggle: qs => findToggle(qs._bluetooth, 'BluetoothToggle'),
         stateIcon: toggle => toggle?.icon_name || 'bluetooth-disabled-symbolic',
+        // A Bluetooth adapter (on, off or blocked): GnomeBluetooth.AdapterState.ABSENT is 0.
+        present: toggle => {
+            const client = toggle?._client;
+            if (!client || !('adapter_state' in client))
+                return null;
+            return client.adapter_state !== 0;
+        },
+        presenceSource: toggle => toggle?._client ?? null,
+        presenceSignals: ['notify::adapter-state', 'notify::active'],
         panel: 'gnome-bluetooth-panel.desktop', settingsLabel: () => _('Bluetooth Settings…'),
     },
     {
@@ -107,6 +129,7 @@ class SplitIcon {
                 this._watch(this._toggle, 'notify::icon-name', () => this._syncVisible());
                 this._watch(this._toggle, 'notify::visible', () => this._syncVisible());
             }
+            this._connectPresence();
         }
         this._syncVisible();
 
@@ -128,13 +151,45 @@ class SplitIcon {
             this.button.visible = this._indicator.visible;
             return;
         }
-        // Always shown: GNOME's icons when it shows any, else ours. GNOME can leave
-        // its indicator visible with every icon hidden (an empty button).
+        // GNOME's icons when it shows any, else ours when the hardware is there,
+        // else nothing. GNOME can leave its indicator visible with every icon
+        // hidden (an empty button).
         const stock = this._indicator.visible &&
             this._indicator.get_children().some(c => c.visible);
+        // Unknown: hidden while GNOME's client is still on its way; after that
+        // (GNOME's internals changed), GNOME shows the toggle only with hardware.
+        const present = this._spec.present(this._toggle) ??
+            (this._presenceRetry ? false : !!this._toggle?.visible);
         this._stateIcon.icon_name = this._spec.stateIcon(this._toggle);
-        this._stateIcon.visible = !stock;
-        this.button.visible = true;
+        this._stateIcon.visible = !stock && present;
+        this.button.visible = stock || present;
+    }
+
+    // Follows the hardware coming and going (a USB adapter, NetworkManager
+    // restarting). GNOME's network client arrives after the indicator: look again
+    // each second for a minute.
+    _connectPresence() {
+        const source = this._spec.presenceSource(this._toggle);
+        if (source && typeof source.connectObject === 'function') {
+            const sync = () => this._syncVisible();
+            source.connectObject(...this._spec.presenceSignals.flatMap(s => [s, sync]), this.button);
+            this._presenceSource = source;
+            return;
+        }
+        let tries = 0;
+        this._presenceRetry = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+            if (!this.button || this._presenceSource)
+                return GLib.SOURCE_REMOVE;
+            const later = this._spec.presenceSource(this._toggle);
+            if (!later && ++tries < 60)
+                return GLib.SOURCE_CONTINUE;
+            this._presenceRetry = 0;
+            if (later) {
+                this._connectPresence();
+                this._syncVisible();
+            }
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     refreshVisible() {
@@ -571,6 +626,11 @@ class SplitIcon {
         this._stopNetworks?.();
         this._stopDevices?.();
         this._btPending = null;
+        if (this._presenceRetry)
+            GLib.source_remove(this._presenceRetry);
+        this._presenceRetry = 0;
+        this._presenceSource?.disconnectObject(this.button);
+        this._presenceSource = null;
         for (const [object, id] of this._ids) {
             try {
                 object.disconnect(id);
