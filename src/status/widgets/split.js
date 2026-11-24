@@ -143,8 +143,11 @@ class SplitIcon {
             }
         }
 
-        // Wi-Fi networks and Bluetooth devices: opens GNOME's own list in Quick Settings.
-        if (toggle?.menu && !spec.percentage) {
+        // Wi-Fi networks: listed right here (falls back to Quick Settings if GNOME's
+        // internals change). Bluetooth devices: opens GNOME's own list in Quick Settings.
+        if (spec.name === 'wifi' && toggle && this._addNetworks(menu, toggle)) {
+            // listed
+        } else if (toggle?.menu && !spec.percentage) {
             const more = new PopupMenu.PopupMenuItem(spec.name === 'wifi' ? _('Networks…') : _('Devices…'));
             more.connect('activate', () => this._openToggleMenu(toggle));
             menu.addMenuItem(more);
@@ -163,6 +166,138 @@ class SplitIcon {
         const settings = new PopupMenu.PopupMenuItem(spec.settingsLabel());
         settings.connect('activate', () => openSettingsPanel(spec.panel));
         menu.addMenuItem(settings);
+    }
+
+    // GNOME's Wi-Fi device items (NMWirelessDeviceItem), or null when the
+    // internals we rely on are missing.
+    _wifiDevices(toggle) {
+        const items = toggle._items;
+        if (!(items instanceof Map))
+            return null;
+        const devices = [...items.values()];
+        return devices.every(d => d?._itemSorter && d._networkItems instanceof Map) ? devices : null;
+    }
+
+    // The networks GNOME's Wi-Fi toggle knows, in its order; picking one connects.
+    // Returns false when it can't, so the caller offers Quick Settings instead.
+    _addNetworks(menu, toggle) {
+        const devices = this._wifiDevices(toggle);
+        if (!devices)
+            return false;
+        // Wi-Fi off or a hotspot running: nothing to pick.
+        if (!toggle.checked || !toggle.menu_enabled || devices.length === 0)
+            return true;
+
+        const section = new PopupMenu.PopupMenuSection();
+        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Networks')));
+        menu.addMenuItem(section);
+
+        const fill = () => {
+            section.removeAll();
+            let count = 0;
+            for (const device of devices) {
+                if (devices.length > 1)
+                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(device._deviceName || ''));
+                for (const gnomeItem of device._itemSorter) {
+                    // GNOME hides some (over its limit, or unusable on the lock screen).
+                    if (!gnomeItem.visible || !gnomeItem.network)
+                        continue;
+                    section.addMenuItem(this._networkItem(gnomeItem.network));
+                    count++;
+                }
+            }
+            if (count === 0) {
+                section.addMenuItem(new PopupMenu.PopupMenuItem(_('Searching for networks…'),
+                    {reactive: false, can_focus: false}));
+            }
+        };
+        fill();
+        // Built at startup too, with the menu closed: scan only once it opens.
+        if (this.button.menu.isOpen)
+            this._followNetworks(section, devices, toggle, fill);
+        return true;
+    }
+
+    // While the menu is open: rescan every 15 s, as GNOME does while its own list
+    // is open, and rebuild the list as networks come and go.
+    _followNetworks(section, devices, toggle, fill) {
+        let pending = 0;
+        const refill = () => {
+            if (pending)
+                return;
+            pending = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                pending = 0;
+                if (this.button?.menu.isOpen)
+                    fill();
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        // NM.Device has its own disconnect() (drops the network connection), so
+        // signals go through connectObject/disconnectObject.
+        const watched = devices.map(d => d._device).filter(Boolean);
+        for (const nm of watched) {
+            nm.connectObject(
+                'access-point-added', refill,
+                'access-point-removed', refill,
+                'notify::active-access-point', refill,
+                'notify::active-connection', refill,
+                section);
+        }
+
+        const scan = () => toggle._scanDevices?.().catch(e => this._widget.log.error(e));
+        scan();
+        let scanId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
+            scan();
+            return GLib.SOURCE_CONTINUE;
+        });
+
+        let stopped = false;
+        const stop = () => {
+            if (stopped)
+                return;
+            stopped = true;
+            for (const nm of watched)
+                nm.disconnectObject(section);
+            this.button?.menu.disconnect(closeId);
+            GLib.source_remove(scanId);
+            if (pending)
+                GLib.source_remove(pending);
+            scanId = pending = 0;
+            if (this._stopNetworks === stop)
+                this._stopNetworks = null;
+        };
+        const closeId = this.button.menu.connect('open-state-changed', (_m, open) => {
+            if (!open)
+                stop();
+        });
+        section.connect('destroy', stop);
+        this._stopNetworks = stop;
+    }
+
+    // One network: signal icon, name, lock when secure, check when connected.
+    _networkItem(network) {
+        const item = new PopupMenu.PopupBaseMenuItem({style_class: 'nm-network-item'});
+        item.add_child(new St.Icon({
+            icon_name: network.icon_name || 'network-wireless-signal-none-symbolic',
+            style_class: 'popup-menu-icon',
+        }));
+        item.add_child(new St.Label({
+            text: network.name,
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
+        if (network.secure) {
+            item.add_child(new St.Icon({
+                icon_name: 'network-wireless-encrypted-symbolic',
+                style_class: 'popup-menu-icon',
+            }));
+        }
+        item.setOrnament(network.is_active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        item.connect('activate', () => {
+            if (!network.is_active)
+                network.activate();
+        });
+        return item;
     }
 
     _openToggleMenu(toggle) {
@@ -279,6 +414,7 @@ class SplitIcon {
     destroy() {
         if (!this.button)
             return;
+        this._stopNetworks?.();
         for (const [object, id] of this._ids) {
             try {
                 object.disconnect(id);
