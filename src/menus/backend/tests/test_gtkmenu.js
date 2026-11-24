@@ -1,6 +1,6 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import {GtkMenuSource, isMenuEmpty} from '../gtkmenu.js';
+import {GtkMenuSource, isMenuEmpty, watchMenu} from '../gtkmenu.js';
 import {assert, assertEqual, labels, newSessionConnection, nextSignal, sleep, until} from './helpers.js';
 
 const APP_PATH = '/org/banana/test/GtkApp';
@@ -227,6 +227,35 @@ export const tests = {
             assertEqual(await isMenuEmpty(session, '', '/t/empty'), null, 'bad name');
         } finally {
             ids.forEach(id => connection.unexport_menu_model(id));
+            connection.close_sync(null);
+        }
+    },
+    // Apps fill a menu bar after exporting it (LibreOffice once its document
+    // loads): a watched empty menu reports the change.
+    async watchedMenuFilledLater() {
+        const connection = newSessionConnection();
+        const bus = connection.get_unique_name();
+        const menu = new Gio.Menu();
+        const id = connection.export_menu_model('/t/late', menu);
+        const session = Gio.DBus.session;
+        let calls = 0;
+        const stop = watchMenu(session, bus, '/t/late', () => calls++);
+        try {
+            assertEqual(await isMenuEmpty(session, bus, '/t/late'), true, 'empty at first');
+            await until(() => calls === 1, 3000, 'the call once subscribed');
+            const section = new Gio.Menu();
+            section.append('Open', 'app.open');
+            menu.append_section(null, section);
+            await until(() => calls === 2, 3000, 'the call after the change');
+            assertEqual(await isMenuEmpty(session, bus, '/t/late'), false, 'filled');
+            stop();
+            await sleep(100);
+            menu.append('Close', 'app.close');
+            await sleep(300);
+            assertEqual(calls, 2, 'no call once stopped');
+        } finally {
+            stop();
+            connection.unexport_menu_model(id);
             connection.close_sync(null);
         }
     },

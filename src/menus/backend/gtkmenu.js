@@ -346,6 +346,44 @@ export async function isMenuEmpty(connection, busName, path, cancellable = null)
     return !hasItems('0:0', 0);
 }
 
+// Calls onChange() when an exported GTK menu (group 0) may have changed, until
+// the returned function is called. Apps fill a menu bar after exporting it
+// (LibreOffice once its document loads) and only send Changed to a subscriber,
+// so this holds one Start until stopped, and calls onChange() once that Start
+// is answered (a change before it isn't sent).
+export function watchMenu(connection, busName, path, onChange) {
+    if (!Gio.dbus_is_name(busName ?? '') || !isPath(path))
+        return () => {};
+    const debouncer = new Debouncer(DEBOUNCE_MS, onChange);
+    const id = connection.signal_subscribe(busName, 'org.gtk.Menus', 'Changed', path, null,
+        Gio.DBusSignalFlags.NONE, () => debouncer.schedule());
+    const call = (method, then) => connection.call(busName, path, 'org.gtk.Menus', method,
+        new GLib.Variant('(au)', [[0]]), null, Gio.DBusCallFlags.NONE, EMPTY_CHECK_TIMEOUT_MS, null,
+        (c, res) => {
+            try {
+                c.call_finish(res);
+                then?.();
+            } catch {}
+        });
+    let started = false, stopped = false;
+    call('Start', () => {
+        started = true;
+        if (stopped)
+            call('End');
+        else
+            debouncer.schedule();
+    });
+    return () => {
+        if (stopped)
+            return;
+        stopped = true;
+        debouncer.destroy();
+        connection.signal_unsubscribe(id);
+        if (started)
+            call('End');
+    };
+}
+
 function isPath(path) {
     return typeof path === 'string' && GLib.Variant.is_object_path(path);
 }
