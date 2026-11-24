@@ -25,7 +25,9 @@ function setStateColor(color) {
 
 // While 'transparent-bar' is on: no bar background, and light or dark text and
 // icons for the wallpaper under the bar. Everything else (pressed buttons,
-// menus) stays the theme's. In the overview the Shell's own look applies.
+// menus) stays the theme's. In the overview the bar stays clear (from the
+// first frame of the animation, as some themes paint #panel:overview), but its
+// text and icons take the Shell's overview look.
 // The displays module copies these classes to the other monitors' bars.
 export class TransparencyModule extends BananaModule {
     enable() {
@@ -62,9 +64,10 @@ export class TransparencyModule extends BananaModule {
     }
 
     _apply() {
-        const on = Boolean(this._wallpaper) && !Main.overview.visible;
+        const clear = Boolean(this._wallpaper);
+        const on = clear && !Main.overview.visible;
         const light = this._wallpaper?.isLight ?? null;
-        this._setClasses(on, on && light !== null ? (light ? 'dark' : 'light') : null);
+        this._setClasses(clear, on && light !== null ? (light ? 'dark' : 'light') : null);
         setStateColor(on ? this._wallpaper.color : null);
     }
 
