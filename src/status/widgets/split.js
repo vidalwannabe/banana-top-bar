@@ -196,9 +196,11 @@ class SplitIcon {
         this._syncVisible();
     }
 
-
+    // Built on every open. Everything in it follows GNOME while it is shown:
+    // status, switch, lists and their marks.
     _fillMenu() {
         const menu = this.button.menu;
+        this._stopScan?.();
         menu.removeAll();
         const spec = this._spec;
         const toggle = spec.toggle?.(this._qs) ?? null;
@@ -208,12 +210,17 @@ class SplitIcon {
         menu.addMenuItem(header);
 
         if (toggle) {
-            const status = toggle.subtitle || (spec.percentage ? toggle.title : '');
-            if (status) {
-                const info = new PopupMenu.PopupMenuItem(status, {reactive: false, can_focus: false});
-                info.label.add_style_class_name(`${CSS_PREFIX}-split-status`);
-                menu.addMenuItem(info);
-            }
+            // Connections owned by the item: gone when the item is.
+            const info = new PopupMenu.PopupMenuItem('', {reactive: false, can_focus: false});
+            info.label.add_style_class_name(`${CSS_PREFIX}-split-status`);
+            const syncInfo = () => {
+                const status = toggle.subtitle || (spec.percentage ? toggle.title : '') || '';
+                info.label.text = status;
+                info.visible = status !== '';
+            };
+            syncInfo();
+            toggle.connectObject('notify::subtitle', syncInfo, 'notify::title', syncInfo, info);
+            menu.addMenuItem(info);
             if (!spec.percentage) {
                 const sw = new PopupMenu.PopupSwitchMenuItem(_('On'), toggle.checked);
                 sw.connect('toggled', (_i, state) => {
@@ -222,6 +229,7 @@ class SplitIcon {
                     if (state !== toggle.checked)
                         toggle.emit('clicked', Clutter.BUTTON_PRIMARY);
                 });
+                toggle.connectObject('notify::checked', () => sw.setToggleState(toggle.checked), sw);
                 menu.addMenuItem(sw);
             }
         }
@@ -252,6 +260,53 @@ class SplitIcon {
         menu.addMenuItem(settings);
     }
 
+    // A section of the menu that builds itself again when one of `sources`
+    // ([object, [signals]]) emits. `build()` returns {key, add(section)}: `key`
+    // (an array) names what the section shows, and the section is rebuilt only
+    // when it changes, so items don't flicker under the pointer. Returns the
+    // section's refill function.
+    _liveSection(menu, build, sources) {
+        const section = new PopupMenu.PopupMenuSection();
+        menu.addMenuItem(section);
+        let shown = null;
+        let pending = 0;
+        let gone = false;
+        const fill = () => {
+            const next = build();
+            if (shown && shown.length === next.key.length && shown.every((k, i) => k === next.key[i]))
+                return;
+            shown = next.key;
+            section.removeAll();
+            next.add(section);
+        };
+        // In an idle: GNOME updates its own state on the same signals.
+        const refill = () => {
+            if (pending || gone)
+                return;
+            pending = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                pending = 0;
+                try {
+                    fill();
+                } catch (e) {
+                    this._widget.log.error(e);
+                }
+                return GLib.SOURCE_REMOVE;
+            });
+        };
+        fill();
+        for (const [object, signals] of sources) {
+            if (typeof object?.connectObject === 'function')
+                object.connectObject(...signals.flatMap(s => [s, refill]), section.actor);
+        }
+        section.actor.connect('destroy', () => {
+            gone = true;
+            if (pending)
+                GLib.source_remove(pending);
+            pending = 0;
+        });
+        return refill;
+    }
+
     // GNOME's Wi-Fi device items (NMWirelessDeviceItem), or null when the
     // internals we rely on are missing.
     _wifiDevices(toggle) {
@@ -263,108 +318,91 @@ class SplitIcon {
     }
 
     // The networks GNOME's Wi-Fi toggle knows, in its order; picking one connects.
+    // Shown while Wi-Fi is on (turning it on in this menu brings the list).
     // Returns false when it can't, so the caller offers Quick Settings instead.
     _addNetworks(menu, toggle) {
         const devices = this._wifiDevices(toggle);
         if (!devices)
             return false;
-        // Wi-Fi off or a hotspot running: nothing to pick.
-        if (!toggle.checked || !toggle.menu_enabled || devices.length === 0)
-            return true;
 
-        const section = new PopupMenu.PopupMenuSection();
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Networks')));
-        menu.addMenuItem(section);
-
-        const fill = () => {
-            section.removeAll();
-            let count = 0;
-            for (const device of devices) {
-                if (devices.length > 1)
-                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(device._deviceName || ''));
-                for (const gnomeItem of device._itemSorter) {
-                    // GNOME hides some (over its limit, or unusable on the lock screen).
-                    if (!gnomeItem.visible || !gnomeItem.network)
-                        continue;
-                    section.addMenuItem(this._networkItem(gnomeItem.network));
-                    count++;
-                }
-            }
-            if (count === 0) {
-                section.addMenuItem(new PopupMenu.PopupMenuItem(_('Searching for networks…'),
-                    {reactive: false, can_focus: false}));
-            }
+        const build = () => {
+            // Wi-Fi off or a hotspot running: nothing to pick.
+            if (!toggle.checked || !toggle.menu_enabled || devices.length === 0)
+                return {key: ['off'], add: () => {}};
+            // GNOME hides some (over its limit, or unusable on the lock screen).
+            const groups = devices.map(device => [device, [...device._itemSorter]
+                .filter(i => i.visible && i.network).map(i => i.network)]);
+            return {
+                key: groups.flat(2),
+                add: section => {
+                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Networks')));
+                    let count = 0;
+                    for (const [device, networks] of groups) {
+                        if (devices.length > 1)
+                            section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(device._deviceName || ''));
+                        for (const network of networks) {
+                            section.addMenuItem(this._networkItem(network));
+                            count++;
+                        }
+                    }
+                    if (count === 0) {
+                        section.addMenuItem(new PopupMenu.PopupMenuItem(_('Searching for networks…'),
+                            {reactive: false, can_focus: false}));
+                    }
+                },
+            };
         };
-        fill();
+        // NM.Device has its own disconnect() (drops the network connection), so
+        // signals go through connectObject.
+        const deviceSignals = ['access-point-added', 'access-point-removed',
+            'notify::active-access-point', 'notify::active-connection', 'state-changed'];
+        this._liveSection(menu, build, [
+            [toggle, ['notify::checked', 'notify::menu-enabled']],
+            ...devices.map(d => [d._device, deviceSignals]),
+        ]);
         // Built at startup too, with the menu closed: scan only once it opens.
         if (this.button.menu.isOpen)
-            this._followNetworks(section, devices, toggle, fill);
+            this._scanWhileOpen(toggle);
         return true;
     }
 
-    // While the menu is open: rescan every 15 s, as GNOME does while its own list
-    // is open, and rebuild the list as networks come and go.
-    _followNetworks(section, devices, toggle, fill) {
-        let pending = 0;
-        const refill = () => {
-            if (pending)
-                return;
-            pending = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                pending = 0;
-                if (this.button?.menu.isOpen)
-                    fill();
-                return GLib.SOURCE_REMOVE;
-            });
-        };
-        // NM.Device has its own disconnect() (drops the network connection), so
-        // signals go through connectObject/disconnectObject.
-        const watched = devices.map(d => d._device).filter(Boolean);
-        for (const nm of watched) {
-            nm.connectObject(
-                'access-point-added', refill,
-                'access-point-removed', refill,
-                'notify::active-access-point', refill,
-                'notify::active-connection', refill,
-                section);
-        }
-
+    // While the menu is open: scan now, again every 15 s as GNOME does while its own
+    // list is open, and as soon as Wi-Fi is turned on.
+    _scanWhileOpen(toggle) {
         const scan = () => toggle._scanDevices?.().catch(e => this._widget.log.error(e));
         scan();
         let scanId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 15, () => {
             scan();
             return GLib.SOURCE_CONTINUE;
         });
-
-        let stopped = false;
+        const owner = {};
+        toggle.connectObject('notify::checked', () => {
+            if (toggle.checked)
+                scan();
+        }, owner);
         const stop = () => {
-            if (stopped)
+            if (!scanId)
                 return;
-            stopped = true;
-            for (const nm of watched)
-                nm.disconnectObject(section);
-            this.button?.menu.disconnect(closeId);
             GLib.source_remove(scanId);
-            if (pending)
-                GLib.source_remove(pending);
-            scanId = pending = 0;
-            if (this._stopNetworks === stop)
-                this._stopNetworks = null;
+            scanId = 0;
+            toggle.disconnectObject(owner);
+            this.button?.menu.disconnect(closeId);
+            if (this._stopScan === stop)
+                this._stopScan = null;
         };
         const closeId = this.button.menu.connect('open-state-changed', (_m, open) => {
             if (!open)
                 stop();
         });
-        section.connect('destroy', stop);
-        this._stopNetworks = stop;
+        this._stopScan = stop;
     }
 
-    // One network: signal icon, name, lock when secure, check when connected.
+    // One network: signal icon, name, lock when secure, check when connected; the
+    // icon and the check follow GNOME.
     _networkItem(network) {
         const item = new PopupMenu.PopupBaseMenuItem({style_class: 'nm-network-item'});
-        item.add_child(new St.Icon({
-            icon_name: network.icon_name || 'network-wireless-signal-none-symbolic',
-            style_class: 'popup-menu-icon',
-        }));
+        const signal = new St.Icon({style_class: 'popup-menu-icon'});
+        item.add_child(signal);
         item.add_child(new St.Label({
             text: network.name,
             x_expand: true,
@@ -376,7 +414,12 @@ class SplitIcon {
                 style_class: 'popup-menu-icon',
             }));
         }
-        item.setOrnament(network.is_active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        const sync = () => {
+            signal.icon_name = network.icon_name || 'network-wireless-signal-none-symbolic';
+            item.setOrnament(network.is_active ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
+        };
+        sync();
+        network.connectObject('notify::icon-name', sync, 'notify::is-active', sync, item);
         item.connect('activate', () => {
             if (!network.is_active)
                 network.activate();
@@ -394,8 +437,9 @@ class SplitIcon {
     }
 
     // The paired devices GNOME's Bluetooth toggle lists, connected first; picking
-    // one connects it, or disconnects it when connected. Returns false when it
-    // can't, so the caller offers Quick Settings instead.
+    // one connects it, or disconnects it when connected. Shown while Bluetooth is
+    // on; follows devices coming, going, connecting and disconnecting. Returns
+    // false when it can't, so the caller offers Quick Settings instead.
     _addDevices(menu, toggle) {
         const client = this._btClient(toggle);
         if (!client)
@@ -403,74 +447,32 @@ class SplitIcon {
         // Device path -> true while connecting, false while disconnecting.
         this._btPending ??= new Map();
 
-        // Filled again when Bluetooth goes on or off with the menu open.
-        const section = new PopupMenu.PopupMenuSection();
-        menu.addMenuItem(section);
-        const fill = () => {
-            section.removeAll();
+        const build = () => {
             // Off: nothing to pick (GNOME lists nothing either).
             if (!client.active)
-                return;
-            section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Devices')));
+                return {key: ['off'], add: () => {}};
             const devices = [...client.getDevices()]
                 .filter(d => d.connectable)
                 .sort((a, b) => (b.connected - a.connected) ||
                     (a.alias ?? '').localeCompare(b.alias ?? ''));
-            for (const device of devices)
-                section.addMenuItem(this._deviceItem(client, device));
-            if (devices.length === 0) {
-                section.addMenuItem(new PopupMenu.PopupMenuItem(_('No paired devices'),
-                    {reactive: false, can_focus: false}));
-            }
+            return {
+                key: devices.flatMap(d => [d, d.connected, d.alias, d.icon,
+                    this._btPending?.get(d.get_object_path())]),
+                add: section => {
+                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Devices')));
+                    for (const device of devices)
+                        section.addMenuItem(this._deviceItem(client, device));
+                    if (devices.length === 0) {
+                        section.addMenuItem(new PopupMenu.PopupMenuItem(_('No paired devices'),
+                            {reactive: false, can_focus: false}));
+                    }
+                },
+            };
         };
-        fill();
-        // Built at startup too, with the menu closed: follow changes only once it opens.
-        if (this.button.menu.isOpen)
-            this._followDevices(section, client, fill);
+        // BtClient emits devices-changed for connect, alias and pairing changes too.
+        this._refillDevices = this._liveSection(menu, build,
+            [[client, ['devices-changed', 'notify::active']]]);
         return true;
-    }
-
-    // While the menu is open: rebuild the list as devices come, go, connect and
-    // disconnect, and when Bluetooth goes on or off.
-    _followDevices(section, client, fill) {
-        let pending = 0;
-        const refill = () => {
-            if (pending)
-                return;
-            pending = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                pending = 0;
-                if (this.button?.menu.isOpen)
-                    fill();
-                return GLib.SOURCE_REMOVE;
-            });
-        };
-        client.connectObject(
-            'devices-changed', refill,
-            'notify::active', refill,
-            section);
-        this._refillDevices = refill;
-
-        let stopped = false;
-        const stop = () => {
-            if (stopped)
-                return;
-            stopped = true;
-            client.disconnectObject(section);
-            this.button?.menu.disconnect(closeId);
-            if (pending)
-                GLib.source_remove(pending);
-            pending = 0;
-            if (this._refillDevices === refill)
-                this._refillDevices = null;
-            if (this._stopDevices === stop)
-                this._stopDevices = null;
-        };
-        const closeId = this.button.menu.connect('open-state-changed', (_m, open) => {
-            if (!open)
-                stop();
-        });
-        section.connect('destroy', stop);
-        this._stopDevices = stop;
     }
 
     // One device: its icon, name, a check when connected, and what it is doing.
@@ -519,49 +521,76 @@ class SplitIcon {
         });
     }
 
-    // The power modes, from GNOME's power mode toggle (its D-Bus proxy).
+    // The power modes, from GNOME's power mode toggle (its D-Bus proxy); the dot
+    // follows changes made elsewhere.
     _addPowerModes(menu, modeToggle) {
         const proxy = modeToggle._proxy;
-        const profiles = (proxy?.Profiles ?? [])
-            .map(p => p.Profile?.unpack?.() ?? p.Profile)
-            .filter(Boolean);
         const names = {
             'performance': _('Performance'),
             'balanced': _('Balanced'),
             'power-saver': _('Power Saver'),
         };
-        if (profiles.length < 2) {
-            menu.addMenuItem(new PopupMenu.PopupMenuItem(`${_('Power Mode')}: ${modeToggle.subtitle || modeToggle.title}`,
-                {reactive: false, can_focus: false}));
-            return;
-        }
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Power Mode')));
         const order = ['performance', 'balanced', 'power-saver'];
-        profiles.sort((a, b) => order.indexOf(a) - order.indexOf(b));
-        for (const profile of profiles) {
-            const item = new PopupMenu.PopupMenuItem(names[profile] ?? profile);
-            item.setOrnament(proxy.ActiveProfile === profile ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
-            item.connect('activate', () => {
-                proxy.ActiveProfile = profile;
-            });
-            menu.addMenuItem(item);
-        }
+        const build = () => {
+            const profiles = (proxy?.Profiles ?? [])
+                .map(p => p.Profile?.unpack?.() ?? p.Profile)
+                .filter(Boolean)
+                .sort((a, b) => order.indexOf(a) - order.indexOf(b));
+            if (profiles.length < 2) {
+                const text = `${_('Power Mode')}: ${modeToggle.subtitle || modeToggle.title}`;
+                return {
+                    key: [text],
+                    add: section => section.addMenuItem(new PopupMenu.PopupMenuItem(text,
+                        {reactive: false, can_focus: false})),
+                };
+            }
+            const active = proxy.ActiveProfile;
+            return {
+                key: [...profiles, active],
+                add: section => {
+                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Power Mode')));
+                    for (const profile of profiles) {
+                        const item = new PopupMenu.PopupMenuItem(names[profile] ?? profile);
+                        item.setOrnament(active === profile ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+                        item.connect('activate', () => {
+                            proxy.ActiveProfile = profile;
+                        });
+                        section.addMenuItem(item);
+                    }
+                },
+            };
+        };
+        this._liveSection(menu, build, [
+            [proxy, ['g-properties-changed']],
+            [modeToggle, ['notify::subtitle', 'notify::title']],
+        ]);
     }
 
-    // Audio outputs, default marked; picking one makes it the default.
+    // Audio outputs, default marked; picking one makes it the default. Follows
+    // outputs coming and going (headphones, Bluetooth) and default changes.
     _addOutputs(menu) {
         const mixer = getMixerControl();
-        const sinks = mixer.get_sinks?.() ?? [];
-        if (sinks.length < 2)
-            return;
-        menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Output')));
-        const current = mixer.get_default_sink();
-        for (const sink of sinks) {
-            const item = new PopupMenu.PopupMenuItem(sink.get_description() || sink.get_name());
-            item.setOrnament(sink === current ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
-            item.connect('activate', () => mixer.set_default_sink(sink));
-            menu.addMenuItem(item);
-        }
+        const build = () => {
+            const sinks = mixer.get_sinks?.() ?? [];
+            if (sinks.length < 2)
+                return {key: [], add: () => {}};
+            const current = mixer.get_default_sink();
+            const label = sink => sink.get_description() || sink.get_name();
+            return {
+                key: [current, ...sinks.flatMap(s => [s, label(s)])],
+                add: section => {
+                    section.addMenuItem(new PopupMenu.PopupSeparatorMenuItem(_('Output')));
+                    for (const sink of sinks) {
+                        const item = new PopupMenu.PopupMenuItem(label(sink));
+                        item.setOrnament(sink === current ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NO_DOT);
+                        item.connect('activate', () => mixer.set_default_sink(sink));
+                        section.addMenuItem(item);
+                    }
+                },
+            };
+        };
+        this._liveSection(menu, build,
+            [[mixer, ['stream-added', 'stream-removed', 'default-sink-changed']]]);
     }
 
     // Output volume slider bound to the default sink.
@@ -623,8 +652,8 @@ class SplitIcon {
     destroy() {
         if (!this.button)
             return;
-        this._stopNetworks?.();
-        this._stopDevices?.();
+        this._stopScan?.();
+        this._refillDevices = null;
         this._btPending = null;
         if (this._presenceRetry)
             GLib.source_remove(this._presenceRetry);
