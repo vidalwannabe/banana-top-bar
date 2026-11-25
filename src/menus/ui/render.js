@@ -5,6 +5,7 @@ import Atk from 'gi://Atk';
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -51,6 +52,62 @@ class BananaMenuItem extends PopupMenu.PopupBaseMenuItem {
     }
 });
 
+// GNOME eases a submenu's height (250 ms) but changes the menu's width at once,
+// so a submenu with long labels widened it in one jump. The top menu's width
+// follows the same curve. What changes in one frame (a submenu opening closes
+// its siblings) is measured together, once, before the frame is drawn.
+const SUBMENU_EASE_MS = 250;
+const widthChanges = new Map(); // top menu box -> {from, subs: Map(submenu actor -> open)}
+
+function easeMenuWidth(item, open) {
+    const box = item._getTopMenu?.()?.box;
+    if (!box?.mapped)
+        return;
+    let change = widthChanges.get(box);
+    if (!change) {
+        change = {from: box.width, subs: new Map(), dead: false};
+        const destroyId = box.connect('destroy', () => (change.dead = true));
+        widthChanges.set(box, change);
+        global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+            widthChanges.delete(box);
+            if (change.dead)
+                return GLib.SOURCE_REMOVE;
+            box.disconnect(destroyId);
+            try {
+                applyMenuWidth(box, change);
+            } catch (e) {
+                log.error('easing the menu width failed:', e);
+            }
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+    change.subs.set(item.menu.actor, open);
+}
+
+function applyMenuWidth(box, {from, subs}) {
+    box.remove_transition('width');
+    box.set_width(-1);
+    // GNOME animates only when asked to and animations are on: follow it.
+    if (!box.mapped || ![...subs.keys()].some(a => a.get_transition('height')))
+        return;
+    // The width once the closing submenus are gone and the opening ones shown.
+    const was = [...subs.keys()].map(a => [a, a.visible]);
+    for (const [actor, open] of subs)
+        actor.visible = open;
+    const [, to] = box.get_preferred_width(-1);
+    for (const [actor, visible] of was)
+        actor.visible = visible;
+    if (Math.abs(to - from) < 1)
+        return;
+    box.width = from;
+    box.ease({
+        width: to,
+        duration: SUBMENU_EASE_MS,
+        mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+        onStopped: () => box.set_width(-1),
+    });
+}
+
 // Expands in place and can nest: opening it closes only its siblings, not its parent.
 export const BananaSubMenuItem = GObject.registerClass(
 class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
@@ -66,6 +123,7 @@ class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
     }
 
     _subMenuOpenStateChanged(menu, open) {
+        easeMenuWidth(this, open);
         if (!open) {
             try {
                 this._bananaOnClose?.();
