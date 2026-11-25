@@ -93,6 +93,18 @@ const SplitButton = GObject.registerClass({
     }
 });
 
+// GNOME's switch item closes its menu when clicked (only Space keeps it open);
+// this one stays open, so the menu shows what the switch changed (the networks
+// appearing, the status line).
+const StayOpenSwitchItem = GObject.registerClass({
+    GTypeName: 'BananaStatusWidgetsStayOpenSwitchItem',
+}, class StayOpenSwitchItem extends PopupMenu.PopupSwitchMenuItem {
+    activate(_event) {
+        if (this._switch.mapped)
+            this.toggle();
+    }
+});
+
 // One split icon: owns the button, the stashed stock indicator and the menu.
 class SplitIcon {
     constructor(widget, spec, qs) {
@@ -222,7 +234,7 @@ class SplitIcon {
             toggle.connectObject('notify::subtitle', syncInfo, 'notify::title', syncInfo, info);
             menu.addMenuItem(info);
             if (!spec.percentage) {
-                const sw = new PopupMenu.PopupSwitchMenuItem(_('On'), toggle.checked);
+                const sw = new StayOpenSwitchItem(_('On'), toggle.checked);
                 sw.connect('toggled', (_i, state) => {
                     // St.Button's clicked carries the mouse button; without it
                     // GJS throws and the toggle never changes.
