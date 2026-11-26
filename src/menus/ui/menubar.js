@@ -16,7 +16,9 @@ import {
     collectEntries, findHelpIndex, findWindowIndex, fitCount, mnemonicOf, pickMnemonic,
     stripMnemonic, topLevelItems,
 } from './logic.js';
-import {BananaMenuItem, fillActions, fillPopupMenu, fillTopMenu, refreshOnOpen, renderTopMenu} from './render.js';
+import {
+    BananaMenuItem, fillActions, fillPopupMenu, fillTopMenu, rebindTopMenu, refreshOnOpen, renderTopMenu,
+} from './render.js';
 import {HelpSearch} from './search.js';
 
 const log = makeLogger('menu-ui');
@@ -100,7 +102,14 @@ class BananaBarButton extends PanelMenu.Button {
         const generation = this.bananaGeneration?.() ?? 0;
         if (this._renderedGeneration === generation)
             return;
+        // Only the ids changed (Firefox renumbers on every update): keep the drawn items.
+        const shape = this.bananaShape?.() ?? null;
+        if (shape !== null && shape === this._renderedShape && this.bananaRebind?.(this.menu)) {
+            this._renderedGeneration = generation;
+            return;
+        }
         this._renderedGeneration = generation;
+        this._renderedShape = shape;
         this.menu.removeAll();
         this.bananaRender(this.menu);
         if (this.menu.isEmpty())
@@ -289,6 +298,8 @@ export class MenuBar {
             button.bananaRender = menu => this._renderSourceMenu(menu, item.id);
             button.bananaRefresh = menu => this._refreshSourceMenu(menu, item.id);
             button.bananaGeneration = () => this._itemSignature(item.id);
+            button.bananaShape = () => this._itemSignature(item.id, false);
+            button.bananaRebind = menu => this._rebindSourceMenu(menu, item.id);
             button.bananaClosed = () => this._closed(item.id);
             this._appMenus.push(button);
         });
@@ -365,14 +376,28 @@ export class MenuBar {
             refreshOnOpen(menu, this._state.source, item, 1);
     }
 
+    // A drawn menu showing the same items, pointed at their current ids.
+    _rebindSourceMenu(menu, id) {
+        const item = this._itemById(id);
+        if (!item)
+            return false;
+        try {
+            return rebindTopMenu(menu, item);
+        } catch (e) {
+            log.error('updating a drawn menu failed:', e);
+            return false;
+        }
+    }
+
     // Redraw only when this changes (LibreOffice reports "changed" on every open).
-    _itemSignature(id) {
+    // `withIds` false: what the menu shows, for rebinding instead of redrawing.
+    _itemSignature(id, withIds = true) {
         const item = this._itemById(id);
         if (!item)
             return '';
         const walk = (it, depth) => {
             // Ids too: clicks go to the id drawn, and Firefox renumbers.
-            let out = `${it.id}|${it.type}|${it.label}|${it.enabled !== false}|${it.visible !== false}|${it.toggle ?? ''}|${it.toggled ? 1 : 0}|${it.accel ?? ''}`;
+            let out = `${withIds ? it.id : ''}|${it.type}|${it.label}|${it.enabled !== false}|${it.visible !== false}|${it.toggle ?? ''}|${it.toggled ? 1 : 0}|${it.accel ?? ''}`;
             if (depth < 3 && it.children?.length)
                 out += `[${it.children.map(c => walk(c, depth + 1)).join(';')}]`;
             return out;

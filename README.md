@@ -48,7 +48,7 @@ GTK 3 apps running on X11 (XWayland, for example with `GDK_BACKEND=x11`) export 
 sudo apt install appmenu-gtk3-module
 ```
 
-Firefox shows its menus in the bar when you set `widget.gtk.global-menu.enabled` and `widget.gtk.global-menu.wayland.enabled` to `true` in `about:config` and restart it. Each window keeps its own menus. To hide the menu bar inside the window, add `#toolbar-menubar { visibility: collapse !important; }` to your profile's `chrome/userChrome.css` (with `toolkit.legacyUserProfileCustomizations.stylesheets` set to `true`).
+Firefox shows its menus in the bar when you set `widget.gtk.global-menu.enabled` and `widget.gtk.global-menu.wayland.enabled` to `true` in `about:config` and restart it. Each window keeps its own menus. A middle click (or a three-finger tap on a touchpad) on a bookmark in the Bookmarks menu opens it in a new tab, as in Firefox's own menu; this needs `python3`. To hide the menu bar inside the window, add `#toolbar-menubar { visibility: collapse !important; }` to your profile's `chrome/userChrome.css` (with `toolkit.legacyUserProfileCustomizations.stylesheets` set to `true`).
 
 ## Development
 

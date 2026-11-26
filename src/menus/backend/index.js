@@ -11,6 +11,7 @@ import {Registrar, readCgroup} from './registrar.js';
 import {probeMenuInScope, pathForWindow} from './probe.js';
 import {A11yBus} from './a11y.js';
 import {A11yMenuSource} from './a11ymenu.js';
+import {openBookmarkInNewTab} from './firefox.js';
 
 // Finds each window's exported menu bar (see ARCHITECTURE.md): GTK's
 // gtk-menubar-object-path first, then the AppMenu registrar (DBusMenu),
@@ -31,6 +32,11 @@ const PROBE_RETRY_MS = 3000;
 const LATE_RETRY_MS = 400;
 const PIP_TITLES = /^(Picture-in-Picture|Imagem em imagem|Bild-im-Bild|Incrustación de vídeo)$/i;
 const LATE_TRIES = 8;
+// Then slower looks while paths and windows still disagree (Firefox can take
+// several seconds to drop a closed window's menu), and on focus after that.
+const SLOW_RETRY_MS = 2000;
+const SLOW_TRIES = 30;
+const FOCUS_REPROBE_MS = 2000;
 const MAX_LIVE_SOURCES = 4;
 // How long a process without an accessible menu bar is left alone.
 const NO_A11Y_BAR_MS = 60000;
@@ -202,8 +208,16 @@ export class MenuBackend extends Signals.EventEmitter {
             }
             const entry = this._registrarEntry(window);
             if (entry) {
-                return new DBusMenuSource(entry.service, entry.path,
-                    {beforeClick: () => waitForWindowFocus(window)});
+                // Firefox and Chromium (/com/canonical/menu/<n>) fill menus only once
+                // opened; Firefox's bookmarks open in a new tab with the middle button.
+                const browser = entry.path.startsWith('/com/canonical/menu/');
+                const pid = window.get_pid();
+                return new DBusMenuSource(entry.service, entry.path, {
+                    beforeClick: () => waitForWindowFocus(window),
+                    warm: browser,
+                    middleClick: browser
+                        ? (top, segments) => openBookmarkInNewTab(pid, top, segments) : null,
+                });
             }
             if (window.gtk_unique_bus_name) {
                 return new ActionsMenuSource({
@@ -418,7 +432,8 @@ export class MenuBackend extends Signals.EventEmitter {
 
     // Looks twice (once later) for an unregistered menu in the app scope; see probe.js.
     // Apps with a menu per window (Firefox): looks again when the scope's window
-    // count changes and gives each window its own path.
+    // count changes, or on a look while paths and windows disagree, and gives
+    // each window its own path.
     _probedMenu(window, cgroup) {
         // GtkApplication windows export menus through GTK; nothing to find.
         if (!cgroup || window.gtk_unique_bus_name)
@@ -428,14 +443,16 @@ export class MenuBackend extends Signals.EventEmitter {
         if (state)
             state.pid = window.get_pid();
         if (state?.result) {
-            if (state.result.paths?.length !== windows.length && state.count !== windows.length)
+            if (state.result.paths?.length !== windows.length && (state.count !== windows.length ||
+                (!state.timer && Date.now() - state.ran > FOCUS_REPROBE_MS)))
                 this._runProbe(cgroup, state, windows.length);
             const path = pathForWindow(state.result, windows, window);
             return path ? {service: state.result.service, path} : null;
         }
         if (state)
             return null;
-        const probe = {result: null, tries: 0, count: windows.length, running: false, pid: window.get_pid()};
+        const probe = {result: null, tries: 0, count: windows.length, running: false, ran: 0, timer: 0,
+            pid: window.get_pid()};
         this._probes.set(cgroup, probe);
         this._runProbe(cgroup, probe, windows.length);
         return null;
@@ -447,6 +464,7 @@ export class MenuBackend extends Signals.EventEmitter {
         probe.running = true;
         probe.count = count;
         probe.tries++;
+        probe.ran = Date.now();
         probeMenuInScope(cgroup, this._cancellable, this._pidCache).then(found => {
             probe.running = false;
             if (!this._enabled || this._probes.get(cgroup) !== probe)
@@ -471,19 +489,28 @@ export class MenuBackend extends Signals.EventEmitter {
                 }
             }
             // Paths lag behind windows (a new window exports its menu a moment
-            // later, a closed one drops it a moment later): a few quick looks.
+            // later, a closed one drops it up to seconds later): quick looks, then slower ones.
             if (probe.lateFor !== count) {
                 probe.lateFor = count;
                 probe.lateTries = 0;
             }
-            const late = found && found.paths.length !== this._menuWindows(probe.pid).length &&
-                probe.lateTries++ < LATE_TRIES;
-            if (late || (!found && !probe.result && probe.tries < 2)) {
-                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, late ? LATE_RETRY_MS : PROBE_RETRY_MS, () => {
+            const late = found && found.paths.length !== this._menuWindows(probe.pid).length
+                ? probe.lateTries++ : LATE_TRIES + SLOW_TRIES;
+            let delay = 0;
+            if (late < LATE_TRIES)
+                delay = LATE_RETRY_MS;
+            else if (late < LATE_TRIES + SLOW_TRIES)
+                delay = SLOW_RETRY_MS;
+            else if (!found && !probe.result && probe.tries < 2)
+                delay = PROBE_RETRY_MS;
+            if (delay && !probe.timer) {
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
                     this._probeTimers.delete(id);
+                    probe.timer = 0;
                     this._runProbe(cgroup, probe, this._menuWindows(probe.pid).length);
                     return GLib.SOURCE_REMOVE;
                 });
+                probe.timer = id;
                 this._probeTimers.add(id);
             }
         }).catch(() => {

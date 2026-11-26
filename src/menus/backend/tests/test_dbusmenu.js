@@ -79,7 +79,10 @@ class FakeMenu {
     }
 
     Event(id, type, data, time) {
+        if (!this.nodes[id]) // like libdbusmenu-glib
+            throw new Error(`The ID supplied ${id} does not refer to a menu item we have`);
         this.events.push([id, type, data.deepUnpack(), time]);
+        this.onEvent?.(id, type);
     }
 
     AboutToShow(id) {
@@ -158,6 +161,45 @@ export const tests = {
         }
     },
 
+    async middleClickGetsLabelPath() {
+        const app = new FakeMenu();
+        const calls = [];
+        let handled = true;
+        const source = new DBusMenuSource(app.name, PATH, {
+            middleClick: async (top, segments) => {
+                calls.push([top, segments]);
+                return handled;
+            },
+        });
+        try {
+            await nextSignal(source, 'changed');
+            const quit = source.getRoot()[0].children[2];
+            source.activateMiddle(quit);
+            await until(() => calls.length === 1, 2000, 'middleClick');
+            assertEqual(calls[0], [0, [{label: 'File', n: 0}, {label: 'Quit', n: 0}]]);
+            await sleep(150);
+            assertEqual(app.events.length, 0, 'handled: no click sent');
+            handled = false;
+            source.activateMiddle(quit);
+            await until(() => app.events.length === 1, 2000, 'fallback click');
+            assertEqual(app.events[0].slice(0, 2), [5, 'clicked']);
+        } finally {
+            source.destroy();
+            app.destroy();
+        }
+        // Without the hook, a middle click is a normal click.
+        const plainApp = new FakeMenu();
+        const plain = new DBusMenuSource(plainApp.name, PATH);
+        try {
+            await nextSignal(plain, 'changed');
+            plain.activateMiddle(plain.getRoot()[0].children[2]);
+            await until(() => plainApp.events.length === 1, 2000, 'plain click');
+        } finally {
+            plain.destroy();
+            plainApp.destroy();
+        }
+    },
+
     async layoutAndPropertyUpdates() {
         const app = new FakeMenu();
         const source = new DBusMenuSource(app.name, PATH);
@@ -230,6 +272,109 @@ export const tests = {
             source.destroy();
             app.destroy();
         }
+    },
+
+    // Like Firefox: menus fill on 'opened' only, item by item. warm opens
+    // them once ahead (and the submenus that are still empty), then closes them.
+    async warmUpFillsLazyMenus() {
+        const app = new FakeMenu();
+        app.AboutToShow = id => {
+            app.aboutToShow.push(id);
+            return false;
+        };
+        app.onEvent = (id, type) => {
+            if (type !== 'opened')
+                return;
+            if (id === 2 && !app.nodes[2].children.length) {
+                app.nodes[6] = {props: {'label': 'Undo'}, children: []};
+                app.nodes[2].children = [6];
+                app.layoutUpdated(2);
+                GLib.timeout_add(GLib.PRIORITY_DEFAULT, 60, () => {
+                    app.nodes[8] = {props: {'label': 'Recent', 'children-display': 'submenu'}, children: [20]};
+                    app.nodes[20] = {props: {}, children: []}; // Firefox's placeholder
+                    app.nodes[2].children = [6, 8];
+                    app.layoutUpdated(2);
+                    return GLib.SOURCE_REMOVE;
+                });
+            } else if (id === 8 && app.nodes[8].children.length === 1) {
+                app.nodes[21] = {props: {'label': 'notes.txt'}, children: []};
+                app.nodes[8].children = [20, 21];
+                app.layoutUpdated(8);
+            }
+        };
+        const source = new DBusMenuSource(app.name, PATH, {warm: true});
+        try {
+            await nextSignal(source, 'changed');
+            const file = source.getRoot()[0];
+            await source.aboutToShow(file); // the user has File open: not the warm-up's
+            await until(() => app.events.filter(e => e[1] === 'closed').length === 2, 4000, 'warm-up');
+            await sleep(200);
+            assertEqual(labels(source.getRoot()),
+                [{File: ['_New', '---', 'Quit']}, {_Edit: ['Undo', {Recent: ['notes.txt']}]}]);
+            const sent = app.events.map(e => `${e[1]} ${e[0]}`);
+            assertEqual(sent, ['opened 1', 'opened 2', 'opened 8', 'closed 8', 'closed 2'], 'events');
+            source.aboutToHide(file);
+            await until(() => app.events.some(e => e[0] === 1 && e[1] === 'closed'), 2000, 'user close');
+
+            // A folder added later (Firefox: Mobile Bookmarks) is filled too;
+            // until then the UI may wait for it.
+            app.onEvent = (id, type) => {
+                if (id === 30 && type === 'opened' && app.nodes[30].children[0] === 31) {
+                    app.nodes[32] = {props: {'label': 'phone.txt'}, children: []};
+                    app.nodes[30].children = [32];
+                    app.layoutUpdated(30);
+                }
+            };
+            app.nodes[30] = {props: {'label': 'Mobile', 'children-display': 'submenu'}, children: [31]};
+            app.nodes[31] = {props: {}, children: []};
+            app.nodes[2].children = [6, 8, 30];
+            app.layoutUpdated(2);
+            await until(() => source.getRoot()[1].children.length === 3, 2000, 'new folder');
+            const mobile = () => source.getRoot()[1].children[2];
+            assertEqual(source.mayFill(mobile()), true, 'may fill before the warm-up');
+            await until(() => mobile().children.length === 1, 4000, 'late warm-up');
+            assertEqual(labels([mobile()]), [{Mobile: ['phone.txt']}]);
+            assertEqual(source.mayFill(mobile()), false, 'filled');
+            assertEqual(app.events.filter(e => e[1] === 'opened').map(e => e[0]).slice(-2), [2, 30],
+                'reopens only the path to it');
+        } finally {
+            source.destroy();
+            app.destroy();
+        }
+    },
+
+    // Firefox renumbers before its LayoutUpdated arrives: the refused id is
+    // sent again from a fresh layout.
+    async eventRetriesAfterSilentRenumber() {
+        const app = new FakeMenu();
+        const source = new DBusMenuSource(app.name, PATH);
+        try {
+            await nextSignal(source, 'changed');
+            const file = source.getRoot()[0];
+            app.nodes[0].children = [11, 2, 9];
+            app.nodes[11] = app.nodes[1];
+            delete app.nodes[1];
+            app.revision++; // no LayoutUpdated
+            await source.aboutToShow(file);
+            await until(() => app.events.some(e => e[1] === 'opened'), 2000, 'opened');
+            assertEqual(app.events.map(e => `${e[1]} ${e[0]}`), ['opened 11']);
+            source.aboutToHide(file);
+            await until(() => app.events.some(e => e[1] === 'closed'), 2000, 'closed');
+            assertEqual(app.events.at(-1).slice(0, 2), [11, 'closed']);
+        } finally {
+            source.destroy();
+            app.destroy();
+        }
+    },
+
+    async warmUpStopsOnDestroy() {
+        const app = new FakeMenu();
+        const source = new DBusMenuSource(app.name, PATH, {warm: true});
+        await nextSignal(source, 'changed');
+        source.destroy();
+        await sleep(1800);
+        assertEqual(app.events, [], 'no events after destroy');
+        app.destroy();
     },
 
     async badArgumentsAndVanishedApp() {
