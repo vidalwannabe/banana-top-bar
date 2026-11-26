@@ -57,6 +57,8 @@ class BananaMenuItem extends PopupMenu.PopupBaseMenuItem {
 // follows the same curve. What changes in one frame (a submenu opening closes
 // its siblings) is measured together, once, before the frame is drawn.
 const SUBMENU_EASE_MS = 250;
+const FILL_WAIT_MS = 300; // see BananaSubMenuItem._openWhenFilled
+const FILL_POLL_MS = 25;
 const widthChanges = new Map(); // top menu box -> {from, subs: Map(submenu actor -> open)}
 
 function easeMenuWidth(item, open) {
@@ -119,7 +121,9 @@ class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
             this.icon.gicon = icon;
         this._bananaMnemonic = mnemonic;
         this._bananaOnOpen = null;
+        this._fillWaitId = 0;
         this.menu.actor.add_style_class_name('banana-menu-ui-submenu');
+        this.connect('destroy', () => this._cancelFillWait());
     }
 
     _subMenuOpenStateChanged(menu, open) {
@@ -153,14 +157,46 @@ class BananaSubMenuItem extends PopupMenu.PopupSubMenuMenuItem {
     }
 
     _setOpenState(open) {
+        this._cancelFillWait();
         if (open && !this.menu.isOpen) {
+            // Asked before aboutToShow, which counts the submenu as opened.
+            const mayFill = !!this._bananaMayFill?.();
             try {
-                this._bananaOnOpen?.();
+                this._bananaOnOpen?.(); // redraws it first if it is out of date
             } catch (e) {
                 log.error('submenu open failed:', e);
             }
+            if (mayFill && !this._hasItems()) {
+                this._openWhenFilled();
+                return;
+            }
         }
         super._setOpenState(open);
+    }
+
+    _hasItems() {
+        return this.menu._getMenuItems().some(i => i._bananaItem);
+    }
+
+    // A submenu the app fills only once opened (Firefox, before the warm-up got
+    // to it) opens with its items, FILL_WAIT_MS at most, rather than as "Empty"
+    // changing under the pointer.
+    _openWhenFilled() {
+        const end = GLib.get_monotonic_time() + FILL_WAIT_MS * 1000;
+        this._fillWaitId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, FILL_POLL_MS, () => {
+            if (!this._hasItems() && GLib.get_monotonic_time() < end)
+                return GLib.SOURCE_CONTINUE;
+            this._fillWaitId = 0;
+            if (this._getTopMenu?.()?.isOpen)
+                this.setSubmenuShown(true);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _cancelFillWait() {
+        if (this._fillWaitId)
+            GLib.source_remove(this._fillWaitId);
+        this._fillWaitId = 0;
     }
 });
 
@@ -171,9 +207,18 @@ function addPlaceholder(menu, text) {
     return item;
 }
 
-function safeActivate(source, item) {
+// A middle click (also a three-finger tap on a touchpad) goes to
+// activateMiddle (Firefox: a bookmark opens in a new tab).
+function safeActivate(source, item, event = null) {
     try {
-        source.activate(item);
+        const type = event?.type?.();
+        const middle = (type === Clutter.EventType.BUTTON_RELEASE ||
+            type === Clutter.EventType.BUTTON_PRESS) &&
+            event.get_button() === Clutter.BUTTON_MIDDLE;
+        if (middle && source.activateMiddle)
+            source.activateMiddle(item);
+        else
+            source.activate(item);
     } catch (e) {
         log.error(`activating "${item?.label}" failed:`, e);
     }
@@ -199,6 +244,7 @@ function renderOne(menu, source, item, hasToggles, depth) {
             sub.setOrnament(PopupMenu.Ornament.NONE);
         renderChildren(sub.menu, source, item, depth + 1);
         sub._bananaOnOpen = () => refreshOnOpen(sub.menu, source, sub._bananaItem, depth + 1);
+        sub._bananaMayFill = () => source.mayFill?.(sub._bananaItem) ?? false;
         sub._bananaOnClose = () => source.aboutToHide?.(sub._bananaItem);
         // A nested submenu closes with the submenu that holds it.
         if (menu instanceof PopupMenu.PopupSubMenu) {
@@ -225,7 +271,7 @@ function renderOne(menu, source, item, hasToggles, depth) {
             ? Atk.Role.RADIO_MENU_ITEM : Atk.Role.CHECK_MENU_ITEM;
     if (item.enabled === false)
         entry.setSensitive(false);
-    entry.connect('activate', () => safeActivate(source, entry._bananaItem));
+    entry.connect('activate', (_entry, event) => safeActivate(source, entry._bananaItem, event));
     menu.addMenuItem(entry);
     return entry;
 }
@@ -248,6 +294,7 @@ function renderList(menu, source, items, depth) {
 
 function renderChildren(menu, source, item, depth) {
     const out = renderList(menu, source, item.children ?? [], depth);
+    menu._bananaDrawnSig = childrenSignature(item.children); // see refreshOnOpen
     // An empty submenu would refuse to open; aboutToShow may fill it later.
     if (!out.some(a => !(a instanceof PopupMenu.PopupSeparatorMenuItem)))
         addPlaceholder(menu, _('Empty'));
@@ -290,6 +337,41 @@ function rebind(menu, fresh, depth = 0) {
         if (depth < MAX_DEPTH && it.children?.length && widget.menu?.isOpen)
             rebind(widget.menu, it.children, depth + 1);
     });
+}
+
+// What a drawn item shows (its icon aside): equal keys can be rebound.
+function drawnKey(i) {
+    return `${i.type}|${i.label}|${i.enabled !== false}|${i.toggle ?? ''}|${i.toggled ? 1 : 0}|${i.accel ?? ''}`;
+}
+
+// Like rebind() through every level, open or not, when the drawn items show
+// exactly `fresh`; else changes nothing and returns false (redraw instead).
+function rebindAll(menu, fresh, depth, out) {
+    const drawn = menu._getMenuItems().filter(i => i._bananaItem);
+    const items = tidyItems(fresh).filter(i => i.type !== 'separator');
+    if (drawn.length !== items.length)
+        return false;
+    for (let k = 0; k < items.length; k++) {
+        const widget = drawn[k], it = items[k];
+        if (drawnKey(widget._bananaItem) !== drawnKey(it))
+            return false;
+        out.push([widget, it]);
+        if (it.type === 'submenu' && widget.menu &&
+            !rebindAll(widget.menu, it.children ?? [], depth + 1, out))
+            return false;
+    }
+    return true;
+}
+
+// Points a drawn top-level menu at `item` (same menu, new ids: Firefox renumbers
+// every item on each update), so it need not be redrawn. False when it differs.
+export function rebindTopMenu(menu, item) {
+    const pairs = [];
+    if (!rebindAll(menu, item.children ?? [], 1, pairs))
+        return false;
+    for (const [widget, it] of pairs)
+        widget._bananaItem = it;
+    return true;
 }
 
 // Apps such as Firefox fill a submenu only after it opened and send it a
@@ -351,6 +433,12 @@ function followWhileOpen(menu, source, item, depth) {
 
 export function refreshOnOpen(menu, source, item, depth = 1) {
     watch(menu);
+    // A closed submenu is not redrawn when the app changes it (Firefox filling
+    // a folder after it was drawn as "Empty"): redraw it now, before it shows.
+    if (menu._bananaDrawnSig !== undefined && menu._bananaDrawnSig !== childrenSignature(item.children)) {
+        menu.removeAll();
+        renderChildren(menu, source, item, depth);
+    }
     followWhileOpen(menu, source, item, depth);
     const generation = (menu._bananaGeneration ?? 0) + 1;
     menu._bananaGeneration = generation;

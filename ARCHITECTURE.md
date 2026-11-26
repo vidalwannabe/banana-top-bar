@@ -125,10 +125,31 @@ Where menus come from:
    processes in the window's systemd app scope, at `/MenuBar/<n>` and
    `/com/canonical/menu/<n>`. Firefox has one path per window, numbered in
    creation order: the scope's normal windows (by stable sequence) pair with the
-   paths (by number), probed again when the window count changes.
+   paths (by number), probed again when the window count changes. While paths
+   and windows disagree (Firefox can take seconds to drop a closed window's
+   path) no window gets a menu, and the probe keeps looking: quick looks, then
+   one every 2 s for a minute, then on focus.
+   Firefox fills Bookmarks, History and bookmark folders only once they are
+   opened (an unfilled submenu holds one item with no properties, which is
+   dropped), and renumbers every item in bursts up to ~0.5 s apart. For
+   `/com/canonical/menu/<n>` menus the source opens each bar menu once in the
+   background, right after startup and one at a time (several at once make
+   Firefox renumber over and over), with its still-empty submenus two levels
+   down, and closes them again (`dbusmenu.js` warm-up); menus that appear later
+   or did not fill get another round (3 tries each). Events the app refuses
+   for a renumbered id are sent once more from a fresh layout. The UI keeps
+   drawn menus when only the ids changed (`rebindTopMenu`), redraws a closed
+   submenu that changed before it shows (`refreshOnOpen`), and opens one the
+   app may still fill (`mayFill`) once filled, 300 ms at most.
    DBusMenu clicks wait until the bar's grab ends and the window has the
    keyboard again (`keys.js` `waitForWindowFocus`), so Copy and Paste act on the
    focused field.
+   A middle click (`activateMiddle`) on a Firefox bookmark opens it in a new
+   tab (`firefox.js`): Firefox runs every DBusMenu click as a plain left click,
+   so the URL is looked up by label path in the places.sqlite the window's
+   process has open (a copy read by `python3`, since Firefox locks it), and
+   handed to that Firefox with `--profile <dir> --new-tab`. Anything else, or a
+   path that fits no bookmark or several, gets a normal click.
 4. GTK apps with only a hamburger menu (`actions.js`): the menu is read from
    the app's GtkBuilder files (`uifile.js`: GResources in the ELF, `.rodata` of
    Rust apps, `.gresource` files, `.ui`/`.glade` on disk, Flatpak's `/app`) and

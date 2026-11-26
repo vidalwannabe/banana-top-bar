@@ -17,6 +17,12 @@ export class MenuSource extends Signals.EventEmitter {
     // Runs the item's action; `item` comes from the getRoot() tree.
     activate(_item) {}
 
+    // The item was clicked with the middle button (Firefox: a bookmark opens
+    // in a new tab). Optional: sources with nothing special activate it.
+    activateMiddle(item) {
+        this.activate(item);
+    }
+
     // Call before a submenu opens; resolves true if its children changed.
     async aboutToShow(_item) {
         return false;
@@ -24,6 +30,12 @@ export class MenuSource extends Signals.EventEmitter {
 
     // Call when a submenu closes (DBusMenu 'closed', GTK resets the action). Optional.
     aboutToHide(_item) {}
+
+    // Optional: whether a submenu showing nothing may still be filled by the
+    // app once opened (the UI then waits a moment before showing it).
+    mayFill(_item) {
+        return false;
+    }
 
     // Optional: the GTK 3 app menu items for the app-name menu, or null.
     getAppMenu() {

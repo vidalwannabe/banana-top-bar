@@ -4,7 +4,7 @@ import System from 'system';
 
 // Registers the signals.js shim GResource, then runs each module's `tests`.
 // Started by run.sh; a no-op on import (check.sh imports every file).
-const TESTS = ['test_util.js', 'test_dbusmenu.js', 'test_gtkmenu.js', 'test_actions.js', 'test_a11y.js'];
+const TESTS = ['test_util.js', 'test_dbusmenu.js', 'test_gtkmenu.js', 'test_actions.js', 'test_a11y.js', 'test_firefox.js'];
 
 async function main([resourcePath, ...only]) {
     Gio.resources_register(Gio.Resource.load(resourcePath));
